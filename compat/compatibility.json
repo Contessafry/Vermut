@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "736590",
+      "gameName": "Operation: Harsh Doorstop",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "589290",
       "gameName": "appid_589290",
       "byGraphics": {
@@ -183,6 +197,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1795946879,
-  "reportCount": 14
+  "generated": 1796026758,
+  "reportCount": 15
 }
