@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "1401590",
+      "gameName": "Disney Dreamlight Valley",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "736590",
       "gameName": "Operation: Harsh Doorstop",
       "byGraphics": {
@@ -197,6 +211,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1796151671,
-  "reportCount": 15
+  "generated": 1796152556,
+  "reportCount": 16
 }
