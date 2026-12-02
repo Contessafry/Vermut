@@ -121,11 +121,12 @@ final class AppState: ObservableObject {
         showOnboarding = !engineReady && !lastKnown
         isCheckingSetup = true
 
-        Task {
-            await checkSetup()
-            await checkRosettaOnLaunch()
-            await checkForUpdateOnLaunch()
-        }
+        // Independent tasks: `checkSetup()` can wait on the permissions screen for as long as the
+        // `permissionsReviewed` key is missing, and neither the Rosetta probe nor the update check
+        // may depend on that.
+        Task { await checkSetup() }
+        Task { await checkRosettaOnLaunch() }
+        Task { await checkForUpdateOnLaunch() }
         
         startSessionMonitoring()
         fetchCompatibilityData()
@@ -1429,6 +1430,7 @@ final class AppState: ObservableObject {
     
     /// Cheap Apple Silicon probe after setup. Missing Rosetta is a banner, not a blocking install.
     func checkRosettaOnLaunch() async {
+        if isUninstallComplete || UninstallPersistenceGate.writesSuppressed { return }
         guard HostArchitecture.isAppleSilicon else {
             hasRosetta = true
             rosettaMissing = false
