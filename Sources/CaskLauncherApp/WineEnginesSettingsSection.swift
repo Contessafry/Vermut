@@ -79,7 +79,7 @@ struct WineEnginesSettingsSection: View {
             )
         ) {
             Button(model.pendingDownloadIsUpdate ? "Aggiorna" : "Download") { model.confirmPendingDownload() }
-            Button("Cancel", role: .cancel) { model.cancelPendingDownload() }
+            Button("Annulla", role: .cancel) { model.cancelPendingDownload() }
         } message: {
             if let engine = model.pendingDownload {
                 Text(model.confirmSheetMessage(for: engine))
@@ -106,12 +106,17 @@ struct WineEnginesSettingsSection: View {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
                 HStack {
-                    Text("Downloading… \(Int(progress * 100))%")
+                    Text(model.isCancelling
+                         ? "Annullamento…"
+                         : "Download in corso… \(Int(progress * 100))%")
                         .font(VermutType.captionRegular)
                         .foregroundStyle(Color.Vermut.mutedForeground)
                     Spacer()
-                    Button("Cancel") { model.cancelDownload() }
+                    Button("Annulla") { model.cancelDownload() }
                         .buttonStyle(VermutButtonStyle(kind: .outline, height: VermutHeight.buttonSmall, radius: VermutRadius.xsPlus, font: VermutType.callout, horizontalPadding: VermutSpace.s2))
+                        .disabled(model.isCancelling)
+                        .accessibilityLabel("Annulla")
+                        .accessibilityHint("Annulla il download e lascia il motore installato invariato")
                 }
             case .installed:
                 if row.updateAvailable {
@@ -139,8 +144,10 @@ struct WineEnginesSettingsSection: View {
                 Text(message)
                     .font(VermutType.captionRegular)
                     .foregroundStyle(Color.Vermut.errorSubtleForeground)
-                Button("Retry download") { model.startDownload(row.engine) }
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Riprova") { model.startDownload(row.engine) }
                     .buttonStyle(VermutButtonStyle(kind: .outline, height: VermutHeight.buttonSmall, radius: VermutRadius.xsPlus, font: VermutType.callout, horizontalPadding: VermutSpace.s2))
+                    .accessibilityLabel("Riprova")
             default:
                 EmptyView()
             }
@@ -152,8 +159,7 @@ struct WineEnginesSettingsSection: View {
             }
         }
         .padding(VermutSpace.s3)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.engine.userFacingName), \(accessibilityState(row))")
+        .modifier(WineEngineRowAccessibility(row: row))
     }
 
     @ViewBuilder
@@ -173,7 +179,24 @@ struct WineEnginesSettingsSection: View {
         }
     }
 
-    private func accessibilityState(_ row: WineEngineRow) -> String {
+}
+
+/// Combine the row for VoiceOver except while downloading, so Annulla stays in the accessibility tree.
+private struct WineEngineRowAccessibility: ViewModifier {
+    let row: WineEngineRow
+
+    func body(content: Content) -> some View {
+        switch row.state {
+        case .downloading:
+            content
+        default:
+            content
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(row.engine.userFacingName), \(label)")
+        }
+    }
+
+    private var label: String {
         switch row.state {
         case .included: return "included"
         case .installed: return "installed"
