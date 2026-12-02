@@ -7,11 +7,11 @@ final class ComponentCatalogTests: XCTestCase {
         let staging = ComponentCatalog.wineStagingFallback
         XCTAssertEqual(staging.version, "11.18")
         XCTAssertTrue(staging.url.absoluteString.contains("Gcenx/macOS_Wine_builds"))
-        XCTAssertTrue(staging.url.absoluteString.contains("wine-staging-11.18-osx64.tar.xz"))
+        XCTAssertTrue(staging.url.absoluteString.contains("wine-staging-11.18-macos-x64.tar.xz"))
         XCTAssertEqual(staging.sha256?.count, 64)
 
         let devel = ComponentCatalog.wineDevelFallback
-        XCTAssertTrue(devel.url.absoluteString.contains("wine-devel-11.18-osx64.tar.xz"))
+        XCTAssertTrue(devel.url.absoluteString.contains("wine-devel-11.18-macos-x64.tar.xz"))
         XCTAssertFalse(devel.url.absoluteString.contains("macOS-Wine-builds"))
     }
 
@@ -60,7 +60,7 @@ final class ComponentCatalogTests: XCTestCase {
     func testWineEngineCases() {
         XCTAssertEqual(WineEngine.allCases.map(\.rawValue), ["grapple-wine", "staging", "devel"])
         XCTAssertEqual(WineEngine.grappleWine.displayName, "Vermut Wine")
-        XCTAssertEqual(WineEngine.staging.displayName, "Wine Staging 11.18")
+        XCTAssertEqual(WineEngine.staging.displayName, "Wine Staging")
         XCTAssertEqual(WineEngine.defaultEngine, .grappleWine)
         XCTAssertTrue(WineEngine.grappleWine.supportsDXMT)
         XCTAssertFalse(WineEngine.staging.supportsDXMT)
@@ -80,6 +80,7 @@ final class ComponentCatalogTests: XCTestCase {
         XCTAssertTrue(ComponentCatalog.isGrappleWineArchive("grapple-wine-1.0.2.tar.xz"))
         XCTAssertFalse(ComponentCatalog.isGrappleWineArchive("grapple-wine-1.0.2-source.tar.xz"))
         XCTAssertFalse(ComponentCatalog.isGrappleWineArchive("wine-staging-11.18-osx64.tar.xz"))
+        XCTAssertFalse(ComponentCatalog.isGrappleWineArchive("wine-staging-11.21-macos-x64.tar.xz"))
     }
 
     func testSHA256OfKnownFile() throws {

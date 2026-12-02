@@ -9,8 +9,10 @@ struct GameSettingsInspector: View {
     @State private var config = GameConfiguration.automatic
     @State private var confirmResetAll = false
     @State private var pendingEngineAfterDownload: WineEngine?
+    @State private var showingFindConfiguration = false
     @StateObject private var enginesModel = WineEnginesViewModel()
     @StateObject private var d3dMetalModel = D3DMetalViewModel()
+    @StateObject private var findConfiguration = FindConfigurationController()
 
     private var bottle: BottleConfiguration {
         StoreRecipe.normalized(
@@ -44,11 +46,18 @@ struct GameSettingsInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: VermutSpace.s4) {
                 header
+                antiCheatSection
+                compatSection
                 engineSection
                 graphicsSection
                 dxmtSection
                 d3dMetalBlock
+                if game.store == .steam {
+                    overlaySection
+                }
                 logLevelSection
+                launchOptionsSection
+                findConfigurationSection
                 actionButtons
                 nextLaunchNote
             }
@@ -65,6 +74,10 @@ struct GameSettingsInspector: View {
                 persist()
                 pendingEngineAfterDownload = nil
             }
+        }
+        .sheet(isPresented: $showingFindConfiguration) {
+            FindConfigurationSheet(game: game, controller: findConfiguration)
+                .environmentObject(appState)
         }
         .confirmationDialog(
             String(localized: "Reset settings for \(game.name)?", comment: "Confirm reset all game settings"),
@@ -278,6 +291,198 @@ struct GameSettingsInspector: View {
         )
     }
 
+    private var antiCheatSection: some View {
+        Group {
+            if let entry = AntiCheatCatalog.lookup(
+                store: game.store,
+                appId: game.appId,
+                name: game.name
+            ) {
+                HStack(alignment: .top, spacing: VermutSpace.s2) {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .foregroundStyle(Color.Vermut.warning)
+                    VStack(alignment: .leading, spacing: VermutSpace.s1) {
+                        Text(entry.libraryWarning)
+                            .font(VermutType.bodyEmphasis)
+                            .foregroundStyle(Color.Vermut.warningSubtleForeground)
+                        Text(
+                            String(
+                                localized: "Kernel anti-cheat data comes from Are We Anti-Cheat Yet? (areweanticheatyet.com). Linux/Proton “Supported” does not mean it will run in Wine on macOS.",
+                                comment: "Anti-cheat source note"
+                            )
+                        )
+                        .font(VermutType.captionRegular)
+                        .foregroundStyle(Color.Vermut.mutedForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(VermutSpace.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.Vermut.warningSubtle)
+                .clipShape(RoundedRectangle(cornerRadius: VermutRadius.md, style: .continuous))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var compatSection: some View {
+        if let compat = appState.getCompatibility(for: game) {
+            VStack(alignment: .leading, spacing: VermutSpace.s2) {
+                Text(String(localized: "Community compatibility", comment: "Game settings compat"))
+                    .font(VermutType.bodyEmphasis)
+                CompatibilityBadge(compat: compat)
+                if let recommended = compat.effectiveRecommended {
+                    Text("Recommended backend: \(KnownNotWorkingCombo.graphicsName(recommended))")
+                        .font(VermutType.captionRegular)
+                        .foregroundStyle(Color.Vermut.mutedForeground)
+                } else if !compat.effectiveKnownNotWorking.isEmpty {
+                    Text(
+                        "No working reports yet. Known not working: "
+                            + compat.effectiveKnownNotWorking.map(\.displayLabel).joined(separator: ", ")
+                    )
+                    .font(VermutType.captionRegular)
+                    .foregroundStyle(Color.Vermut.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(VermutSpace.s3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.Vermut.secondary)
+            .clipShape(RoundedRectangle(cornerRadius: VermutRadius.md, style: .continuous))
+        }
+    }
+
+    private var overlaySection: some View {
+        VStack(alignment: .leading, spacing: VermutSpace.s2) {
+            Toggle(isOn: overlayBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "Steam overlay", comment: "Game settings overlay"))
+                        .font(VermutType.bodyEmphasis)
+                    Text(
+                        String(
+                            localized: "Off by default. The overlay can hang games on DXMT.",
+                            comment: "Steam overlay help"
+                        )
+                    )
+                    .font(VermutType.captionRegular)
+                    .foregroundStyle(Color.Vermut.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .tint(Color.Vermut.primary)
+            if config.steamOverlayEnabled {
+                Text(String(localized: "Modified for this game", comment: "Override indicator"))
+                    .font(VermutType.captionRegular)
+                    .foregroundStyle(Color.Vermut.mutedForeground)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            config.steamOverlayEnabled
+                ? String(localized: "Steam overlay, on", comment: "a11y")
+                : String(localized: "Steam overlay, off", comment: "a11y")
+        )
+    }
+
+    private var overlayBinding: Binding<Bool> {
+        Binding(
+            get: { config.steamOverlayEnabled },
+            set: { newValue in
+                config.steamOverlayEnabled = newValue
+                persist()
+            }
+        )
+    }
+
+    private var launchOptionsSection: some View {
+        let isOverridden = !config.launchOptions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: VermutSpace.s2) {
+            HStack(spacing: VermutSpace.s2) {
+                if isOverridden {
+                    Circle()
+                        .fill(Color.Vermut.info)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+                Text(String(localized: "Launch options", comment: "Game settings field"))
+                    .font(VermutType.bodyEmphasis)
+                    .foregroundStyle(Color.Vermut.foreground)
+            }
+            Picker("", selection: launchOptionsSelection) {
+                Text(String(localized: "None", comment: "No launch options")).tag("")
+                ForEach(FindLaunchOption.searchSet.filter { !$0.arguments.isEmpty }) { option in
+                    Text(option.displayName).tag(option.argumentString)
+                }
+                if isOverridden,
+                   FindLaunchOption.searchSet.allSatisfy({ $0.argumentString != config.launchOptions }) {
+                    Text(config.launchOptions).tag(config.launchOptions)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            if isOverridden {
+                HStack(spacing: VermutSpace.s1) {
+                    Text(String(localized: "Modified for this game", comment: "Override indicator"))
+                        .font(VermutType.captionRegular)
+                        .foregroundStyle(Color.Vermut.mutedForeground)
+                    Text("·")
+                        .font(VermutType.captionRegular)
+                        .foregroundStyle(Color.Vermut.mutedForeground)
+                    Button(String(localized: "Reset", comment: "Reset one game setting")) {
+                        config.launchOptions = ""
+                        persist()
+                    }
+                    .buttonStyle(.plain)
+                    .font(VermutType.captionRegular)
+                    .foregroundStyle(Color.Vermut.info)
+                }
+            } else {
+                Text(
+                    String(
+                        localized: "Passed after Steam -applaunch. Leave empty unless a game needs Unity flags such as -force-glcore.",
+                        comment: "Launch options help"
+                    )
+                )
+                .font(VermutType.captionRegular)
+                .foregroundStyle(Color.Vermut.mutedForeground)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(launchOptionsAccessibilityLabel)
+    }
+
+    private var findConfigurationSection: some View {
+        VStack(alignment: .leading, spacing: VermutSpace.s2) {
+            Text(String(localized: "Find configuration", comment: "Find configuration section"))
+                .font(VermutType.bodyEmphasis)
+            Text(
+                String(
+                    localized: "If this game will not start, try engines, graphics, overlay, and a few launch options automatically.",
+                    comment: "Find configuration help"
+                )
+            )
+            .font(VermutType.captionRegular)
+            .foregroundStyle(Color.Vermut.mutedForeground)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(String(localized: "Find configuration", comment: "Find configuration button")) {
+                findConfiguration.prepare(
+                    game: game,
+                    appState: appState,
+                    d3dMetalInstalled: appState.hasD3DMetal || d3dMetalModel.isUsable
+                )
+                showingFindConfiguration = true
+            }
+            .buttonStyle(VermutButtonStyle(kind: .outline))
+            .disabled(!game.isInstalled)
+        }
+        .padding(VermutSpace.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.Vermut.secondary)
+        .clipShape(RoundedRectangle(cornerRadius: VermutRadius.md, style: .continuous))
+    }
+
     private var logLevelSection: some View {
         let steamNote = game.store == .steam
             ? String(
@@ -462,6 +667,16 @@ struct GameSettingsInspector: View {
         )
     }
 
+    private var launchOptionsSelection: Binding<String> {
+        Binding(
+            get: { config.launchOptions },
+            set: { newValue in
+                config.launchOptions = newValue
+                persist()
+            }
+        )
+    }
+
     private var logLevelSelection: Binding<String> {
         Binding(
             get: {
@@ -550,6 +765,13 @@ struct GameSettingsInspector: View {
             )
             : config.dxmtVersion
         return String(localized: "DXMT version, \(value)", comment: "a11y")
+    }
+
+    private var launchOptionsAccessibilityLabel: String {
+        let value = config.launchOptions.isEmpty
+            ? String(localized: "None", comment: "No launch options")
+            : config.launchOptions
+        return String(localized: "Launch options, \(value)", comment: "a11y")
     }
 
     private var logLevelAccessibilityLabel: String {

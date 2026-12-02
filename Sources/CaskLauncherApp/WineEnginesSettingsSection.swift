@@ -9,7 +9,7 @@ struct WineEnginesSettingsSection: View {
         VStack(alignment: .leading, spacing: VermutSpace.s4) {
             Text("Wine Engines")
                 .font(VermutType.headline)
-            Text("Vermut Wine is the default. Gcenx WineHQ Staging and Devel download on demand and can be selected per bottle.")
+            Text("Vermut Wine is the default. Gcenx WineHQ Staging and Devel are detected from GitHub releases (no hardcoded version). Download on demand and select them per bottle.")
                 .font(VermutType.body)
                 .foregroundStyle(Color.Vermut.mutedForeground)
                 .lineSpacing(2)
@@ -66,7 +66,11 @@ struct WineEnginesSettingsSection: View {
                 .foregroundStyle(Color.Vermut.mutedForeground)
         }
         .frame(maxWidth: 720, alignment: .leading)
-        .onAppear { model.refresh() }
+        .onAppear {
+            model.refresh()
+            model.refreshInUse()
+            Task { await model.refreshFromNetwork() }
+        }
         .alert(
             model.pendingDownload.map { model.confirmSheetTitle(for: $0) } ?? "Download engine?",
             isPresented: Binding(
@@ -74,8 +78,8 @@ struct WineEnginesSettingsSection: View {
                 set: { if !$0 { model.cancelPendingDownload() } }
             )
         ) {
-            Button("Download") { model.confirmPendingDownload() }
-            Button("Cancel", role: .cancel) { model.cancelPendingDownload() }
+            Button(model.pendingDownloadIsUpdate ? "Aggiorna" : "Download") { model.confirmPendingDownload() }
+            Button("Annulla", role: .cancel) { model.cancelPendingDownload() }
         } message: {
             if let engine = model.pendingDownload {
                 Text(model.confirmSheetMessage(for: engine))
@@ -87,7 +91,7 @@ struct WineEnginesSettingsSection: View {
         VStack(alignment: .leading, spacing: VermutSpace.s2) {
             HStack(alignment: .firstTextBaseline, spacing: VermutSpace.s2) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(row.engine.userFacingName)")
+                    Text(row.engine.userFacingName(version: row.versionLabel))
                         .font(VermutType.bodyEmphasis)
                     Text(row.engine.subtitle)
                         .font(VermutType.captionRegular)
@@ -102,12 +106,32 @@ struct WineEnginesSettingsSection: View {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
                 HStack {
-                    Text("Downloading… \(Int(progress * 100))%")
+                    Text(model.isCancelling
+                         ? "Annullamento…"
+                         : "Download in corso… \(Int(progress * 100))%")
                         .font(VermutType.captionRegular)
                         .foregroundStyle(Color.Vermut.mutedForeground)
                     Spacer()
-                    Button("Cancel") { model.cancelDownload() }
+                    Button("Annulla") { model.cancelDownload() }
                         .buttonStyle(VermutButtonStyle(kind: .outline, height: VermutHeight.buttonSmall, radius: VermutRadius.xsPlus, font: VermutType.callout, horizontalPadding: VermutSpace.s2))
+                        .disabled(model.isCancelling)
+                        .accessibilityLabel("Annulla")
+                        .accessibilityHint("Annulla il download e lascia il motore installato invariato")
+                }
+            case .installed:
+                if row.updateAvailable {
+                    HStack {
+                        Text(row.isInUse
+                             ? "Chiudi i giochi che usano questo motore per aggiornare."
+                             : "È disponibile una versione più recente.")
+                            .font(VermutType.captionRegular)
+                            .foregroundStyle(row.isInUse ? Color.Vermut.mutedForeground : Color.Vermut.info)
+                        Spacer()
+                        Button("Aggiorna") { model.requestDownload(row.engine, replaceExisting: true) }
+                            .buttonStyle(VermutButtonStyle(kind: .outline, height: VermutHeight.buttonSmall, radius: VermutRadius.xsPlus, font: VermutType.callout, horizontalPadding: VermutSpace.s2))
+                            .disabled(model.busyEngine != nil || row.isInUse)
+                            .opacity(model.busyEngine != nil || row.isInUse ? 0.45 : 1)
+                    }
                 }
             case .available:
                 HStack {
@@ -120,8 +144,10 @@ struct WineEnginesSettingsSection: View {
                 Text(message)
                     .font(VermutType.captionRegular)
                     .foregroundStyle(Color.Vermut.errorSubtleForeground)
-                Button("Retry download") { model.startDownload(row.engine) }
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Riprova") { model.startDownload(row.engine) }
                     .buttonStyle(VermutButtonStyle(kind: .outline, height: VermutHeight.buttonSmall, radius: VermutRadius.xsPlus, font: VermutType.callout, horizontalPadding: VermutSpace.s2))
+                    .accessibilityLabel("Riprova")
             default:
                 EmptyView()
             }
@@ -133,8 +159,7 @@ struct WineEnginesSettingsSection: View {
             }
         }
         .padding(VermutSpace.s3)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.engine.userFacingName), \(accessibilityState(row))")
+        .modifier(WineEngineRowAccessibility(row: row))
     }
 
     @ViewBuilder
@@ -154,7 +179,24 @@ struct WineEnginesSettingsSection: View {
         }
     }
 
-    private func accessibilityState(_ row: WineEngineRow) -> String {
+}
+
+/// Group the row for VoiceOver but keep its buttons (Annulla, Riprova, Aggiorna, Download) in the accessibility tree.
+private struct WineEngineRowAccessibility: ViewModifier {
+    let row: WineEngineRow
+
+    func body(content: Content) -> some View {
+        switch row.state {
+        case .downloading:
+            content
+        default:
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(row.engine.userFacingName), \(label)")
+        }
+    }
+
+    private var label: String {
         switch row.state {
         case .included: return "included"
         case .installed: return "installed"

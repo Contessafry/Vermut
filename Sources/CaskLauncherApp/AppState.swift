@@ -48,6 +48,10 @@ final class AppState: ObservableObject {
     @Published var hasRosetta = false
     /// True when Rosetta was already present so onboarding never showed the Rosetta step.
     @Published var rosettaSetupSkipped = false
+    /// Apple Silicon only: Rosetta probe failed after setup, show a non-blocking banner.
+    @Published var rosettaMissing = false
+    @Published var isInstallingRosetta = false
+    @Published var rosettaInstallError: String?
     @Published var hasD3DMetal = false
     @Published var bottleToDelete: GameStore?
     @Published var epicAccount: LegendaryAccount?
@@ -69,6 +73,8 @@ final class AppState: ObservableObject {
     @Published var showingUninstallSheet = false
     /// After uninstall wipe starts / Done: skip Wine quit cleanup; block config/dir recreation.
     @Published var isUninstallComplete = false
+    /// Find configuration is probing — do not run Steam hang recovery or compat sessions.
+    @Published var isFindConfigurationActive = false
     /// One-shot Steam launch hang recovery (main/login window timeout).
     var steamLaunchWindowRecoveryUsed = false
     var steamWindowWatchTask: Task<Void, Never>?
@@ -117,10 +123,12 @@ final class AppState: ObservableObject {
         showOnboarding = !engineReady && !lastKnown
         isCheckingSetup = true
 
-        Task {
-            await checkSetup()
-            await checkForUpdateOnLaunch()
-        }
+        // Independent tasks: `checkSetup()` can wait on the permissions screen for as long as the
+        // `permissionsReviewed` key is missing, and neither the Rosetta probe nor the update check
+        // may depend on that.
+        Task { await checkSetup() }
+        Task { await checkRosettaOnLaunch() }
+        Task { await checkForUpdateOnLaunch() }
         
         startSessionMonitoring()
         fetchCompatibilityData()
@@ -224,16 +232,23 @@ final class AppState: ObservableObject {
                 isCheckingSetup = true
             }
 
+            let alreadySetUp = UserDefaults.standard.bool(forKey: Self.setupCompleteDefaultsKey) || isSetupComplete
             let rosetta = try await SystemSetup.shared.checkRosetta()
             hasRosetta = rosetta
             if !rosetta {
                 rosettaSetupSkipped = false
-                setupPhase = .rosetta
-                setupMessage = "Installing Rosetta 2…"
-                try await SystemSetup.shared.installRosetta()
-                hasRosetta = true
+                if alreadySetUp {
+                    rosettaMissing = HostArchitecture.isAppleSilicon
+                } else {
+                    setupPhase = .rosetta
+                    setupMessage = "Installing Rosetta 2…"
+                    try await SystemSetup.shared.installRosetta()
+                    hasRosetta = true
+                    rosettaMissing = false
+                }
             } else {
                 rosettaSetupSkipped = true
+                rosettaMissing = false
             }
 
             if !SystemSetup.shared.checkWineInstalled() {
@@ -614,7 +629,7 @@ final class AppState: ObservableObject {
                 SteamWindowWatcher.wineWindowPID(minWidth: 600, minHeight: 400) != nil
             }.value
             guard !hasBigWindow else { return }
-            guard !steamLaunchWindowRecoveryUsed else { return }
+            guard !steamLaunchWindowRecoveryUsed, !isFindConfigurationActive else { return }
             steamLaunchWindowRecoveryUsed = true
             try? WineManager.shared.stopStore(.steam)
             try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -714,6 +729,23 @@ final class AppState: ObservableObject {
         if store == .epic {
             openEpicLibraryOrSignIn()
             return
+        }
+        if store == .gog {
+            let bottle = StoreRecipe.normalized(loadBottle(.gog), for: .gog, global: configuration)
+            let engine = StoreLaunchRecipe.engine(
+                for: .gog,
+                defaultEngine: configuration.defaultEngine,
+                bottleEngine: bottle.engine
+            )
+            if engine == .staging, !EngineManager.shared.isEngineInstalled(.staging) {
+                infoAlertTitle = String(localized: "Wine Staging required", comment: "GOG needs Staging")
+                infoAlertMessage = String(
+                    localized: "GOG Galaxy uses Wine Staging and WineD3D. Download it from Settings › Wine Engines, then open GOG again.",
+                    comment: "Offer Staging before opening GOG"
+                )
+                settingsTab = .wineEngines
+                return
+            }
         }
         Task {
             do {
@@ -844,11 +876,12 @@ final class AppState: ObservableObject {
                         gameName: game.name,
                         resolved: resolved
                     )
-                    try await WineManager.shared.launchEpicGame(
-                        appName: game.appId,
-                        config: launchConfig,
-                        wineDebug: wineDebug
-                    )
+                try await WineManager.shared.launchEpicGame(
+                    appName: game.appId,
+                    config: launchConfig,
+                    wineDebug: wineDebug,
+                    extraLaunchOptions: resolved.launchOptions
+                )
                     storeStatuses[.epic] = .running
                     Task {
                         try await Task.sleep(nanoseconds: 2_000_000_000)
@@ -858,6 +891,18 @@ final class AppState: ObservableObject {
                     errorMessage = error.localizedDescription
                 }
             }
+            return
+        }
+
+        if game.store == .gog,
+           resolved.engine.value == .staging,
+           !EngineManager.shared.isEngineInstalled(.staging) {
+            infoAlertTitle = String(localized: "Wine Staging required", comment: "GOG needs Staging")
+            infoAlertMessage = String(
+                localized: "GOG Galaxy uses Wine Staging and WineD3D (Qt software rendering). Download Staging from Settings › Wine Engines, then open GOG again.",
+                comment: "Offer Staging download before GOG launch"
+            )
+            settingsTab = .wineEngines
             return
         }
 
@@ -929,7 +974,9 @@ final class AppState: ObservableObject {
                 }
                 try await WineManager.shared.launchSteamGame(
                     appId: game.appId,
-                    config: launchConfig
+                    config: launchConfig,
+                    steamOverlayEnabled: resolved.steamOverlayEnabled,
+                    extraLaunchOptions: resolved.launchOptions
                 )
                 steamRuntimeProfile = needed
                 storeRuntimeProfiles[.steam] = needed
@@ -1280,6 +1327,87 @@ final class AppState: ObservableObject {
         startGameSession(store: store, gameId: gameId, gameName: gameName, resolved: resolved)
     }
     
+    /// Quiet probe used by Find configuration: no compat session, no restart alert.
+    func probeLaunch(_ game: InstalledGame, combo: FindConfigurationCombo) async throws {
+        try Task.checkCancellation()
+        var resolved = resolveLaunchSettings(for: game)
+        resolved.engine = EffectiveSetting(value: combo.engine, source: .game)
+        resolved.graphics = EffectiveSetting(value: combo.graphics, source: .game)
+        resolved.steamOverlayEnabled = combo.steamOverlayEnabled
+        resolved.launchOptions = combo.launchOption.arguments
+        resolved.logLevel = EffectiveSetting(value: .errors, source: .game)
+        let launchConfig = resolved.launchConfiguration
+        let needed = BottleRuntimeProfile(resolved: resolved)
+
+        if game.store == .steam {
+            let running = WineManager.shared.isStoreRunning(.steam)
+            let processEngine = running ? WineManager.shared.runningSteamEngine() : nil
+            let restart = SteamGameLaunch.needsClientRestart(
+                isRunning: running,
+                runningProfile: steamRuntimeProfile,
+                runningEngineFromProcess: processEngine,
+                needed: needed
+            )
+            if restart {
+                try? WineManager.shared.stopStore(.steam)
+                steamRuntimeProfile = nil
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+            try Task.checkCancellation()
+            try await WineManager.shared.launchSteamGame(
+                appId: game.appId,
+                config: launchConfig,
+                steamOverlayEnabled: combo.steamOverlayEnabled,
+                extraLaunchOptions: combo.launchOption.arguments,
+                wineDebug: WineLogLevel.errors.wineDebug
+            )
+            steamRuntimeProfile = needed
+            storeRuntimeProfiles[.steam] = needed
+            storeStatuses[.steam] = .running
+            return
+        }
+
+        if game.store == .epic {
+            try await WineManager.shared.launchEpicGame(
+                appName: game.appId,
+                config: launchConfig,
+                wineDebug: WineLogLevel.errors.wineDebug,
+                extraLaunchOptions: combo.launchOption.arguments
+            )
+            storeStatuses[.epic] = .running
+            return
+        }
+
+        try await WineManager.shared.launchStore(
+            game.store,
+            config: launchConfig,
+            wineDebug: WineLogLevel.errors.wineDebug
+        )
+        storeStatuses[game.store] = .running
+    }
+
+    func stopFindConfigurationAttempt(game: InstalledGame, next: FindConfigurationCombo?, current: FindConfigurationCombo?) {
+        if FindGameProcess.shouldStopStore(current: current, next: next) {
+            try? WineManager.shared.stopStore(game.store)
+            _ = WineManager.shared.stopGameProcesses(
+                store: game.store,
+                appId: game.appId,
+                installDir: game.installDir
+            )
+            if game.store == .steam {
+                steamRuntimeProfile = nil
+                storeRuntimeProfiles[.steam] = nil
+            }
+            storeStatuses[game.store] = .installed
+        } else {
+            _ = WineManager.shared.stopGameProcesses(
+                store: game.store,
+                appId: game.appId,
+                installDir: game.installDir
+            )
+        }
+    }
+
     private func graphicsIdentifier(_ backend: GraphicsBackend) -> String {
         switch backend {
         case .dxmt: return "dxmt"
@@ -1385,6 +1513,47 @@ final class AppState: ObservableObject {
         return compatibilityData[key]
     }
     
+    /// Cheap Apple Silicon probe after setup. Missing Rosetta is a banner, not a blocking install.
+    func checkRosettaOnLaunch() async {
+        if isUninstallComplete || UninstallPersistenceGate.writesSuppressed { return }
+        guard HostArchitecture.isAppleSilicon else {
+            hasRosetta = true
+            rosettaMissing = false
+            return
+        }
+        let usable = (try? await SystemSetup.shared.checkRosetta()) ?? false
+        hasRosetta = usable
+        if isSetupComplete {
+            rosettaMissing = !usable
+        }
+    }
+
+    func dismissRosettaBanner() {
+        rosettaMissing = false
+        rosettaInstallError = nil
+    }
+
+    func installRosettaFromBanner() {
+        guard !isInstallingRosetta else { return }
+        isInstallingRosetta = true
+        rosettaInstallError = nil
+        Task {
+            do {
+                try await SystemSetup.shared.installRosetta()
+                let usable = (try? await SystemSetup.shared.checkRosetta()) ?? false
+                isInstallingRosetta = false
+                hasRosetta = usable
+                rosettaMissing = !usable
+                if !usable {
+                    rosettaInstallError = "Installazione di Rosetta non riuscita. Riprova."
+                }
+            } catch {
+                isInstallingRosetta = false
+                rosettaInstallError = "Installazione di Rosetta non riuscita. Riprova."
+            }
+        }
+    }
+
     func checkForUpdateOnLaunch() async {
         let channel = configuration.resolvedUpdateChannel
         let result = await UpdateChecker.shared.checkForUpdate(

@@ -2,6 +2,44 @@
 
 All notable changes to Vermut are documented here.
 
+## Unreleased
+
+## 1.3.0-beta.1 — 2026-12-02
+
+Beta from the #21 integration branch. Not a stable release.
+
+### Added
+
+- Game Settings **Find configuration**: tries Wine engine × graphics × Steam overlay × a small launch-option set until a title stays up, then asks “Does it really work?” before saving. Skips impossible / `knownNotWorking` combos; per-attempt Wine logs are capped (2 MiB)
+- Per-game **launch options** (`-applaunch` extras such as `-force-glcore`) saved with the working combo
+- Compatibility JSON records **known not working** backend/engine pairs from broken-only reports and no longer marks a `recommended` backend for those titles (e.g. ELDEN RING)
+- Gcenx Wine Staging / Devel versions are detected from GitHub releases (11.19 / 11.20 appear when Gcenx publishes them; UI no longer hardcodes 11.18)
+- Settings › Wine Engines shows the **installed** Gcenx version (persisted at install; existing trees are probed from the app bundle) and offers **Aggiorna** when GitHub has a newer tag. Updates replace only the engine files (SHA-256 as today) and are blocked while that engine is in use
+- On every launch, Apple Silicon Macs probe Rosetta with `arch -x86_64 /usr/bin/true` (off the main thread). If it is missing after setup, a non-blocking banner offers **Installa Rosetta**
+- Compatibility GitHub issues include the last 50 lines of the bottle log (home directory redacted; truncated to fit the issue URL)
+- Per-game **Steam overlay** toggle in Game Settings (off by default)
+- Library / inspector warning for kernel anti-cheat (Easy Anti-Cheat, BattlEye) from [Are We Anti-Cheat Yet?](https://areweanticheatyet.com/)
+- Settings › **x86_64 emulation**: Rosetta 2 (default) or FEX, with runtime detection. FEX needs ARM64 Wine that is not shipping yet — see `docs/FEX.md`
+- GOG Galaxy is no longer “Coming soon”: Wine Staging + WineD3D + Qt software / GDI recipe (`docs/GOG.md`)
+
+### Changed
+
+- DXMT catalog lists **stable releases only** (pre-release, draft, and nightly assets are skipped)
+- GOG silent setup treats Galaxy on disk as success when Inno never exits (leftover `/firstRun` is stopped; 15-minute cap unchanged)
+- GOG recipe installs Mesa llvmpipe as `opengl32sw.dll` beside `GalaxyClient.exe` so Qt Quick can create an RHI
+- GOG Open launches `GalaxyClient.exe /runWithoutUpdating /deelevated` (Lutris/Bottles/PortWINE Galaxy 2.x) instead of Chromium `--disable-gpu` flags Galaxy's InitClientStrategy ignores
+
+### Fixed
+
+- Gcenx Wine engine resolver accepts both `*-macos-x64.tar.xz` (current Gcenx naming) and legacy `*-osx64.tar.xz`; the offline 11.18 fallback now points at the existing `*-macos-x64` asset (the old `*-osx64` URL returned 404), so Update / auto-detect find engines again
+- GOG setup now matches installer `GalaxyClient.exe /firstRun` even when Wine hides `WINEPREFIX` on the Windows process, and does not SIGTERM elevated `/command=installservice` (SCM Error 1055 race)
+
+### Known
+
+- This build is **ad-hoc signed** (no Developer ID). After download, right-click the app → Open, or run `xattr -dr com.apple.quarantine /Applications/Vermut.app`.
+- The DXMT-in-engine placement for Unity 2021 D3D11 (issue #35) is included but has not been verified on a Unity 2021 title.
+- Engines left by `8b4c701` (DXMT PE in the Wine tree, no `.vermut-wined3d` sidecars) cannot be restored to WineD3D without a reinstall: `restoreIntoEngine` can recognize the overlay bytes, but the original builtin PE is gone. Reinstall the engine.
+
 ## 1.2.0 — 2026-10-23
 
 Promotes the QA’d `1.2.0-beta.4` line to stable.
