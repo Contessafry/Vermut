@@ -3,7 +3,7 @@ import Foundation
 /// Public project identity. Product name is Vermut; Swift targets stay CaskLauncher*.
 public enum VermutProject {
     public static let name = "Vermut"
-    public static let version = "1.2.0"
+    public static let version = "1.3.0-beta.1"
     /// Library empty state.
     public static let libraryEmptyMessage = "Install Steam, Epic, or GOG from Stores to see your games here."
     public static let tagline = "Pour. Click. Play."
