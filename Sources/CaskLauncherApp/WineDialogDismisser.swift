@@ -10,6 +10,7 @@ enum WineDialogDismisser {
     static let dialogMinHeight: CGFloat = 120
     static let dialogMaxHeight: CGFloat = 280
 
+    @MainActor
     @discardableResult
     static func dismissVisibleDialogs(winePIDs: Set<pid_t>? = nil) -> Int {
         let pids = winePIDs ?? SteamWindowWatcher.steamWinePIDs()
