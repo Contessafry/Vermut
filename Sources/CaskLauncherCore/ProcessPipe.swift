@@ -20,8 +20,17 @@ enum ProcessPipe {
         }
         try process.run()
         let data = readToEnd(pipe.fileHandleForReading)
-        process.waitUntilExit()
+        waitForExitWithoutRunLoop(process)
         return data
+    }
+
+    /// `Process.waitUntilExit()` spins the calling thread's run loop. On the main thread that
+    /// re-enters SwiftUI mid-update (AttributeGraph "cycle detected" abort). After stdout hit EOF the
+    /// child is exiting, so a short sleep-poll is enough and never touches the run loop.
+    static func waitForExitWithoutRunLoop(_ process: Process) {
+        while process.isRunning {
+            usleep(2_000)
+        }
     }
 
     /// Drain `handle` until EOF. Prefer this over `waitUntilExit` first.

@@ -163,6 +163,39 @@ final class ShortcutScannerTests: XCTestCase {
 
 
 final class PrefixProcessTerminatorTests: XCTestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try seedFakeGrappleWineIfIsolated()
+    }
+
+    /// `stopAllVermutPrefixes` only runs `wineserver -k` when a wineserver binary exists.
+    /// `VERMUT_APP_SUPPORT_DIR` is empty, so tests that used to rely on a real install
+    /// need a stub engine. Never write into the real Application Support folder.
+    private func seedFakeGrappleWineIfIsolated() throws {
+        guard let root = ProcessInfo.processInfo.environment["VERMUT_APP_SUPPORT_DIR"],
+              !root.isEmpty,
+              PathManager.shared.enginesURL.path.hasPrefix(root) else { return }
+        try Self.seedFakeGrappleWine(in: PathManager.shared.enginesURL)
+    }
+
+    static func seedFakeGrappleWine(in enginesRoot: URL) throws {
+        let bin = enginesRoot.appendingPathComponent("grapple-wine/bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        for name in ["wine", "wine64", "wineserver"] {
+            let url = bin.appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try Data().write(to: url)
+            }
+        }
+    }
+
+    private func skipIfWineserverMissing() throws {
+        try XCTSkipIf(
+            PathManager.shared.wineserverExecutable(engine: .grappleWine) == nil,
+            "Needs a Wine engine at PathManager.enginesURL (seeded when VERMUT_APP_SUPPORT_DIR is set)"
+        )
+    }
+
     func testNativeMacSteamIsExcluded() {
         XCTAssertTrue(PrefixProcessTerminator.isNativeMacApp(
             "/Applications/Steam.app/Contents/MacOS/steam_osx"
@@ -461,7 +494,8 @@ final class PrefixProcessTerminatorTests: XCTestCase {
         XCTAssertFalse(snapped.contains(200))
     }
 
-    func testStopSignalsPreKillSnapshotEvenWhenHelpersLoseWINEPREFIX() {
+    func testStopSignalsPreKillSnapshotEvenWhenHelpersLoseWINEPREFIX() throws {
+        try skipIfWineserverMissing()
         var signals: [(pid_t, Int32)] = []
         let wineserverTimeouts = SendableTimeoutSink()
         let engines = PathManager.shared.enginesURL.path
@@ -542,7 +576,8 @@ final class PrefixProcessTerminatorTests: XCTestCase {
         XCTAssertTrue(killPIDs.isSuperset(of: [50, 51, 52]), "pre-kill snapshot must be SIGKILL’d: \(killPIDs)")
     }
 
-    func testStopEscalationOrderUsesBoundedWineserver() {
+    func testStopEscalationOrderUsesBoundedWineserver() throws {
+        try skipIfWineserverMissing()
         var signals: [(pid_t, Int32)] = []
         var sleeps: [TimeInterval] = []
         let wineserverTimeouts = SendableTimeoutSink()

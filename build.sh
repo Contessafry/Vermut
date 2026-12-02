@@ -18,7 +18,10 @@ if [ -f "$SCRIPT_DIR/VERSION" ]; then
 fi
 
 echo "Running tests..."
-swift test
+# Keep tests off the real ~/Library/Application Support/Vermut (cache, engines, bottles).
+TEST_APP_SUPPORT="$(mktemp -d "${TMPDIR:-/tmp}/vermut-test-appsupport.XXXXXX")"
+trap 'rm -rf "$TEST_APP_SUPPORT"' EXIT
+VERMUT_APP_SUPPORT_DIR="$TEST_APP_SUPPORT" swift test
 
 echo "Building release binary..."
 swift build -c release --arch arm64
