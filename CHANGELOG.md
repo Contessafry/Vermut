@@ -22,6 +22,7 @@ All notable changes to Vermut are documented here.
 
 ### Fixed
 
+- Gcenx Wine engine resolver accepts both `*-macos-x64.tar.xz` (current Gcenx naming) and legacy `*-osx64.tar.xz`; the offline 11.18 fallback now points at the existing `*-macos-x64` asset (the old `*-osx64` URL returned 404), so Update / auto-detect find engines again
 - GOG setup now matches installer `GalaxyClient.exe /firstRun` even when Wine hides `WINEPREFIX` on the Windows process, and does not SIGTERM elevated `/command=installservice` (SCM Error 1055 race)
 
 ### Known
