@@ -50,6 +50,10 @@ public final class WineEnginesViewModel: ObservableObject {
     @Published public var pendingDownload: WineEngine?
     /// Latest Gcenx tags discovered from GitHub (never hardcoded).
     @Published public private(set) var latestCatalogVersions: [WineEngine: String] = [:]
+    /// True after the user presses Annulla, until the download/extract task actually stops.
+    @Published public private(set) var isCancelling = false
+    /// Last update/download failure per engine, shown on that row (not above the list).
+    private var lastFailure: [WineEngine: String] = [:]
 
     /// Approximate download size shown before confirming (from fallback assets when known).
     nonisolated public static let approximateDownloadBytes: [WineEngine: Int64] = [
@@ -69,6 +73,7 @@ public final class WineEnginesViewModel: ObservableObject {
     private var lastKnownVersions: [WineEngine: String] = [:]
     private let isEngineInUse: @Sendable (WineEngine) -> Bool
     private let isEngineInstalled: @Sendable (WineEngine) -> Bool
+    private let downloadEngine: @Sendable (WineEngine, Bool, @escaping @Sendable (Double) -> Void) async throws -> Void
 
     public init(
         isEngineInUse: @escaping @Sendable (WineEngine) -> Bool = { engine in
@@ -76,10 +81,14 @@ public final class WineEnginesViewModel: ObservableObject {
         },
         isEngineInstalled: @escaping @Sendable (WineEngine) -> Bool = { engine in
             EngineManager.shared.isEngineInstalled(engine)
+        },
+        downloadEngine: @escaping @Sendable (WineEngine, Bool, @escaping @Sendable (Double) -> Void) async throws -> Void = { engine, replace, progress in
+            try await EngineManager.shared.downloadEngine(engine, replaceExisting: replace, progress: progress)
         }
     ) {
         self.isEngineInUse = isEngineInUse
         self.isEngineInstalled = isEngineInstalled
+        self.downloadEngine = downloadEngine
         refresh()
         refreshInUse()
     }
@@ -112,7 +121,7 @@ public final class WineEnginesViewModel: ObservableObject {
     public func refresh() {
         gstreamer = GStreamerProbe.probe()
         rows = WineEngine.allCases.map { engine in
-            let installed = EngineManager.shared.isEngineInstalled(engine)
+            let installed = isEngineInstalled(engine)
             // Never probe (let alone write) inside an engine folder that is being replaced.
             let installedVersion: String?
             if busyEngine == engine {
@@ -141,6 +150,8 @@ public final class WineEnginesViewModel: ObservableObject {
             } else if busyEngine == engine {
                 // Also while an installed engine is being updated, so the row shows the percentage.
                 state = .downloading(progress: busyProgress)
+            } else if let message = lastFailure[engine] {
+                state = .failed(message: message)
             } else if installed {
                 state = .installed
             } else {
@@ -169,7 +180,8 @@ public final class WineEnginesViewModel: ObservableObject {
 
     public func requestDownload(_ engine: WineEngine, replaceExisting: Bool = false) {
         guard engine != .grappleWine else { return }
-        if EngineManager.shared.isEngineInstalled(engine), !replaceExisting {
+        guard busyEngine == nil, downloadTask == nil else { return }
+        if isEngineInstalled(engine), !replaceExisting {
             refresh()
             return
         }
@@ -196,36 +208,40 @@ public final class WineEnginesViewModel: ObservableObject {
     }
 
     public func startDownload(_ engine: WineEngine) {
-        guard busyEngine == nil else { return }
-        downloadTask?.cancel()
+        // A second Aggiorna must not start while a download or extract is still running,
+        // including the window after Annulla when the UI has not yet settled.
+        guard busyEngine == nil, downloadTask == nil else { return }
+        isCancelling = false
+        lastFailure[engine] = nil
         downloadTask = Task { [weak self] in
             await self?.runDownload(engine)
+            self?.downloadTask = nil
         }
     }
 
     public func cancelDownload() {
+        guard downloadTask != nil else { return }
+        isCancelling = true
         downloadTask?.cancel()
-        downloadTask = nil
-        busyEngine = nil
-        busyProgress = 0
-        refresh()
+        // Keep `busyEngine` until runDownload finishes so the row stays on
+        // "Annullamento…" and a second Aggiorna cannot start.
     }
 
     public var pendingDownloadIsUpdate: Bool {
         guard let engine = pendingDownload else { return false }
-        return replacingEngine == engine || EngineManager.shared.isEngineInstalled(engine)
+        return replacingEngine == engine || isEngineInstalled(engine)
     }
 
     public func confirmSheetTitle(for engine: WineEngine) -> String {
         let version = latestCatalogVersions[engine].map { " \($0)" } ?? ""
-        if replacingEngine == engine || EngineManager.shared.isEngineInstalled(engine) {
+        if replacingEngine == engine || isEngineInstalled(engine) {
             return "Aggiornare \(engine.userFacingName)\(version)?"
         }
         return "Download \(engine.userFacingName)\(version)?"
     }
 
     public func confirmSheetMessage(for engine: WineEngine) -> String {
-        if replacingEngine == engine || EngineManager.shared.isEngineInstalled(engine) {
+        if replacingEngine == engine || isEngineInstalled(engine) {
             return "Il download sostituisce solo il motore Wine. Prefissi, bottiglie e dati di gioco restano invariati."
         }
         let mb = Self.approximateDownloadBytes[engine].map { "About \(Self.formatBytes($0)). " } ?? ""
@@ -277,27 +293,33 @@ public final class WineEnginesViewModel: ObservableObject {
         }
         busyEngine = engine
         busyProgress = 0
+        isCancelling = false
+        lastFailure[engine] = nil
         errorMessage = nil
         refresh()
         do {
-            try await EngineManager.shared.downloadEngine(engine, replaceExisting: replace) { [weak self] value in
+            try await downloadEngine(engine, replace) { [weak self] value in
                 Task { @MainActor in
                     self?.applyProgress(value, for: engine)
                 }
             }
             replacingEngine = nil
-            if Task.isCancelled { return }
+            lastFailure[engine] = nil
             busyEngine = nil
             busyProgress = 0
+            isCancelling = false
             refresh()
         } catch is CancellationError {
             busyEngine = nil
             busyProgress = 0
+            isCancelling = false
             refresh()
         } catch {
-            errorMessage = "Engine not found. Reverting to Vermut Wine."
+            lastFailure[engine] = EngineUpdateFailure.userMessage(for: error)
+            errorMessage = nil
             busyEngine = nil
             busyProgress = 0
+            isCancelling = false
             refresh()
         }
     }

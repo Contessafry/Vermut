@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 public final class EngineManager: @unchecked Sendable {
     public static let shared = EngineManager()
@@ -41,38 +46,30 @@ public final class EngineManager: @unchecked Sendable {
         let component = await ComponentCatalog.resolveWine(engine)
         let downloadLocation = PathManager.shared.cacheURL.appendingPathComponent(component.filename)
 
+        guard EngineUpdateLock.tryBegin(engine) else {
+            throw EngineError.updateAlreadyInProgress
+        }
+        defer { EngineUpdateLock.end(engine) }
+
         try await DownloadClient.download(
             from: component.url,
             to: downloadLocation,
             expectedSHA256: component.sha256,
             progress: progress
         )
-
+        try Task.checkCancellation()
         if UninstallPersistenceGate.writesSuppressed { throw CancellationError() }
 
-        // Extract and finish the new engine next to the old one, then swap by rename. The installed
-        // engine is untouched until the new tree is complete, so a failed or cancelled update keeps it.
-        EngineInstallSwap.removeStaleSiblings(of: engineURL, fileManager: fileManager)
-        let stagedURL = EngineInstallSwap.stagingURL(for: engineURL)
-        do {
-            try fileManager.createDirectory(at: stagedURL, withIntermediateDirectories: true)
-            try await extractArchive(from: downloadLocation, to: stagedURL, stripComponents: 0)
-
-            guard let layout = EngineLayout.resolve(installRoot: stagedURL) else {
-                throw EngineError.wineBinaryNotFound(stagedURL.path)
-            }
-            if engine.supportsDXMT, let overlay = layout.bundledDXMTOverlay() ?? OverlayLayout.resolve(installRoot: PathManager.shared.dxmtURL()) {
-                try DXMTUnixLib.installIfNeeded(overlay: overlay, engine: layout)
-                try DXMTWindowsDLLs.installIntoEngine(overlay: overlay, engine: layout)
-            }
-
-            try WineEngineVersion.writeRecorded(component.version, toEngineRoot: stagedURL)
-            if UninstallPersistenceGate.writesSuppressed { throw CancellationError() }
-            try EngineInstallSwap.replace(engineURL, with: stagedURL, fileManager: fileManager)
-        } catch {
-            try? fileManager.removeItem(at: stagedURL)
-            throw error
-        }
+        try await EngineUpdate.installFromArchive(
+            downloadLocation,
+            into: engineURL,
+            engine: engine,
+            version: component.version,
+            extract: { archive, destination in
+                try await self.extractArchive(from: archive, to: destination, stripComponents: 0)
+            },
+            fileManager: fileManager
+        )
 
         // The archive is only dropped once the new engine is in place; on failure it stays cached.
         try? fileManager.removeItem(at: downloadLocation)
@@ -223,7 +220,19 @@ public final class EngineManager: @unchecked Sendable {
         process.arguments = arguments
 
         try process.run()
-        process.waitUntilExit()
+        do {
+            while process.isRunning {
+                try Task.checkCancellation()
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch is CancellationError {
+            process.terminate()
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+            throw CancellationError()
+        }
 
         guard process.terminationStatus == 0 else {
             throw EngineError.extractionFailed
@@ -239,6 +248,7 @@ public enum EngineError: LocalizedError {
         case overlayNotFound(String, String)
         case overlayFileMissing(String, String, String)
         case engineNotFound
+    case updateAlreadyInProgress
 
         public var errorDescription: String? {
             switch self {
@@ -256,6 +266,8 @@ public enum EngineError: LocalizedError {
                 return "\(name) at \(root) is missing \(file)."
             case .engineNotFound:
                 return "Wine engine not found"
+            case .updateAlreadyInProgress:
+                return "An update for this engine is already in progress"
             }
         }
 }

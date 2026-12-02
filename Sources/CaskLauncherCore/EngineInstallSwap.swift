@@ -57,3 +57,88 @@ enum EngineInstallSwap {
             .appendingPathComponent(".\(engineURL.lastPathComponent)\(marker)\(UUID().uuidString)", isDirectory: true)
     }
 }
+
+/// Serializes engine installs so a second Aggiorna cannot start while the first is still extracting.
+enum EngineUpdateLock {
+    private static let lock = NSLock()
+    private static var inProgress: Set<WineEngine> = []
+
+    static func tryBegin(_ engine: WineEngine) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return inProgress.insert(engine).inserted
+    }
+
+    static func end(_ engine: WineEngine) {
+        lock.lock()
+        inProgress.remove(engine)
+        lock.unlock()
+    }
+
+    /// Test hook: clears the lock between cases.
+    static func resetForTests() {
+        lock.lock()
+        inProgress.removeAll()
+        lock.unlock()
+    }
+}
+
+enum EngineUpdate {
+    /// Extract an already-downloaded archive into a staging sibling and swap it in.
+    /// Checks cancellation before extract and before the swap. On cancel or failure the
+    /// staging directory is removed and the installed engine is left untouched.
+    static func installFromArchive(
+        _ archive: URL,
+        into engineURL: URL,
+        engine: WineEngine,
+        version: String,
+        extract: (URL, URL) async throws -> Void,
+        fileManager: FileManager = .default
+    ) async throws {
+        try Task.checkCancellation()
+        EngineInstallSwap.removeStaleSiblings(of: engineURL, fileManager: fileManager)
+        let stagedURL = EngineInstallSwap.stagingURL(for: engineURL)
+        do {
+            try fileManager.createDirectory(at: stagedURL, withIntermediateDirectories: true)
+            try Task.checkCancellation()
+            try await extract(archive, stagedURL)
+            try Task.checkCancellation()
+
+            guard let layout = EngineLayout.resolve(installRoot: stagedURL) else {
+                throw EngineError.wineBinaryNotFound(stagedURL.path)
+            }
+            if engine.supportsDXMT,
+               let overlay = layout.bundledDXMTOverlay()
+                ?? OverlayLayout.resolve(installRoot: PathManager.shared.dxmtURL()) {
+                try DXMTUnixLib.installIfNeeded(overlay: overlay, engine: layout)
+                try DXMTWindowsDLLs.installIntoEngine(overlay: overlay, engine: layout)
+            }
+
+            try WineEngineVersion.writeRecorded(version, toEngineRoot: stagedURL)
+            try Task.checkCancellation()
+            if UninstallPersistenceGate.writesSuppressed { throw CancellationError() }
+            try EngineInstallSwap.replace(engineURL, with: stagedURL, fileManager: fileManager)
+        } catch {
+            try? fileManager.removeItem(at: stagedURL)
+            throw error
+        }
+    }
+}
+
+/// User-facing copy for a failed engine update. The installed engine is never reverted.
+enum EngineUpdateFailure {
+    static func userMessage(for error: Error) -> String {
+        if let download = error as? DownloadError {
+            switch download {
+            case .checksumMismatch:
+                return "Aggiornamento non riuscito: il file scaricato non è valido. Il motore installato è rimasto invariato."
+            case .httpFailure, .network, .failed, .invalidURL:
+                return "Aggiornamento non riuscito: download interrotto. Il motore installato è rimasto invariato."
+            }
+        }
+        if let engine = error as? EngineError, case .updateAlreadyInProgress = engine {
+            return "Aggiornamento già in corso."
+        }
+        return "Aggiornamento non riuscito. Il motore installato è rimasto invariato."
+    }
+}
