@@ -193,6 +193,34 @@ final class FindConfigurationPlannerTests: XCTestCase {
         }
     }
 
+    func testPlanTriesLaunchOptionsConsecutivelyForTheSameRuntime() {
+        let context = steamContext(engines: [.grappleWine])
+        let plan = FindConfigurationPlanner.plan(context: context)
+        XCTAssertFalse(plan.isEmpty)
+
+        // Options for a given engine+graphics+overlay must be a contiguous block so
+        // needsStoreRestart is false between them and only game PIDs are killed.
+        var previous: FindConfigurationCombo?
+        var optionOnlyStreak = 0
+        for combo in plan {
+            if let previous, previous.runtimeProfile == combo.runtimeProfile {
+                XCTAssertFalse(FindGameProcess.needsStoreRestart(current: previous, next: combo))
+                optionOnlyStreak += 1
+            }
+            previous = combo
+        }
+        XCTAssertGreaterThan(optionOnlyStreak, 0, "expected consecutive options-only steps")
+
+        let dxmt = plan.filter { $0.engine == .grappleWine && $0.graphics == .dxmt && !$0.steamOverlayEnabled }
+        let dxmtIndexes = plan.indices.filter {
+            plan[$0].engine == .grappleWine && plan[$0].graphics == .dxmt && !plan[$0].steamOverlayEnabled
+        }
+        XCTAssertEqual(dxmtIndexes.count, dxmt.count)
+        if let first = dxmtIndexes.first, let last = dxmtIndexes.last {
+            XCTAssertEqual(last - first + 1, dxmtIndexes.count)
+        }
+    }
+
     func testComboPersistsIntoGameConfiguration() {
         let combo = FindConfigurationCombo(
             engine: .staging,
@@ -238,13 +266,140 @@ final class FindConfigurationSuccessTests: XCTestCase {
             processAlive: false,
             aliveSeconds: 8,
             hasRealWindow: false,
-            logText: ""
+            logText: "",
+            processSeen: true
         )
         if case .failed(let reason) = FindConfigurationSuccess.evaluate(observation, threshold: 45) {
             XCTAssertTrue(reason.contains("exited"))
         } else {
             XCTFail("expected early-exit failure")
         }
+    }
+
+    func testAbsenceBeforeProcessAppearsIsNotAnExit() {
+        let observation = FindConfigurationObservation(
+            processAlive: false,
+            aliveSeconds: 0,
+            hasRealWindow: false,
+            logText: "",
+            processSeen: false
+        )
+        XCTAssertEqual(FindConfigurationSuccess.evaluate(observation, threshold: 45), .keepWaiting)
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(
+                elapsed: 0,
+                threshold: 45,
+                stopRequested: false,
+                observation: observation
+            ),
+            .pollAgain
+        )
+    }
+
+    func testLateAppearingProcessCanBecomeCandidate() {
+        var seen = FindConfigurationObserveState()
+        let start = Date()
+        // t=0: Steam is up, the game is not.
+        var now = start
+        _ = seen.record(processAlive: false, now: now)
+        let missing = FindConfigurationObservation(
+            processAlive: false,
+            aliveSeconds: 0,
+            hasRealWindow: false,
+            logText: "",
+            processSeen: seen.processSeen
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 0, threshold: 45, stopRequested: false, observation: missing),
+            .pollAgain
+        )
+
+        // t=25: the game appears.
+        now = start.addingTimeInterval(25)
+        let aliveAtAppear = seen.record(processAlive: true, now: now)
+        XCTAssertEqual(aliveAtAppear, 0, accuracy: 0.01)
+        let justAppeared = FindConfigurationObservation(
+            processAlive: true,
+            aliveSeconds: aliveAtAppear,
+            hasRealWindow: true,
+            logText: "",
+            processSeen: true
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 25, threshold: 45, stopRequested: false, observation: justAppeared),
+            .pollAgain
+        )
+
+        // t=70: alive for 45s with a window — evaluate before the timeout check.
+        now = start.addingTimeInterval(70)
+        let alive = seen.record(processAlive: true, now: now)
+        XCTAssertEqual(alive, 45, accuracy: 0.01)
+        let ready = FindConfigurationObservation(
+            processAlive: true,
+            aliveSeconds: alive,
+            hasRealWindow: true,
+            logText: "",
+            processSeen: true
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 70, threshold: 45, stopRequested: false, observation: ready),
+            .finished(.candidate)
+        )
+    }
+
+    func testObserveLoopEvaluatesCandidateAtThresholdInsteadOfTimingOut() {
+        // Old loop: `while elapsed < threshold` then return last (.keepWaiting), so a poll
+        // that lands on the threshold never became .candidate.
+        let ready = FindConfigurationObservation(
+            processAlive: true,
+            aliveSeconds: 45,
+            hasRealWindow: true,
+            logText: "",
+            processSeen: true
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 45, threshold: 45, stopRequested: false, observation: ready),
+            .finished(.candidate)
+        )
+    }
+
+    func testStopRequestedCancelsEvenIfTheProcessHasNotAppeared() {
+        let missing = FindConfigurationObservation(
+            processAlive: false,
+            aliveSeconds: 0,
+            hasRealWindow: false,
+            logText: "",
+            processSeen: false
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 2, threshold: 45, stopRequested: true, observation: missing),
+            .stop
+        )
+        let alive = FindConfigurationObservation(
+            processAlive: true,
+            aliveSeconds: 5,
+            hasRealWindow: true,
+            logText: "",
+            processSeen: true
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 5, threshold: 45, stopRequested: true, observation: alive),
+            .stop
+        )
+    }
+
+    func testNeverAppearingProcessTimesOutInsteadOfExitingAtZero() {
+        let missing = FindConfigurationObservation(
+            processAlive: false,
+            aliveSeconds: 0,
+            hasRealWindow: false,
+            logText: "",
+            processSeen: false
+        )
+        XCTAssertEqual(
+            FindConfigurationObserve.decide(elapsed: 45, threshold: 45, stopRequested: false, observation: missing),
+            .finished(.keepWaiting)
+        )
     }
 
     func testCandidateRequiresAliveWindowAndThreshold() {
@@ -341,6 +496,11 @@ final class FindGameProcessTests: XCTestCase {
         XCTAssertFalse(FindGameProcess.needsStoreRestart(current: a, next: b))
         XCTAssertTrue(FindGameProcess.needsStoreRestart(current: a, next: c))
         XCTAssertTrue(FindGameProcess.needsStoreRestart(current: nil, next: a))
+        // User abort (next == nil) always stops the store, even mid options-only attempt,
+        // so a queued Steam -applaunch cannot start the game after Stop.
+        XCTAssertTrue(FindGameProcess.shouldStopStore(current: a, next: nil))
+        XCTAssertFalse(FindGameProcess.shouldStopStore(current: a, next: b))
+        XCTAssertTrue(FindGameProcess.shouldStopStore(current: a, next: c))
     }
 }
 

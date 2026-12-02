@@ -176,4 +176,14 @@ public enum FindGameProcess {
         guard let current else { return true }
         return current.runtimeProfile != next.runtimeProfile
     }
+
+    /// `next == nil` is a user abort: always stop the store so a queued Steam
+    /// `-applaunch` cannot start the game after Stop.
+    public static func shouldStopStore(
+        current: FindConfigurationCombo?,
+        next: FindConfigurationCombo?
+    ) -> Bool {
+        guard let next else { return true }
+        return needsStoreRestart(current: current, next: next)
+    }
 }

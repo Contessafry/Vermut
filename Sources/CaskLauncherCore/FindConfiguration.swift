@@ -199,7 +199,7 @@ public enum FindConfigurationPlanner {
         return candidates.sorted { lhs, rhs in
             let a = sortKey(lhs, context: context)
             let b = sortKey(rhs, context: context)
-            if a != b { return a < b }
+            if a != b { return lexicographicallyLess(a, b) }
             return lhs.id < rhs.id
         }
     }
@@ -252,16 +252,19 @@ public enum FindConfigurationPlanner {
     public static func sortKey(
         _ combo: FindConfigurationCombo,
         context: FindConfigurationContext
-    ) -> (Int, Int, Int, Int, Int, Int) {
+    ) -> [Int] {
         let recommended = context.compatibility?.effectiveRecommended?.lowercased()
         let graphicsKey = combo.graphics.compatIdentifier
         let recommendedRank = (recommended == graphicsKey) ? 0 : 1
         let workingRank = -workingScore(for: graphicsKey, in: context.compatibility)
-        let defaultRank = isCommonDefault(combo, store: context.store) ? 0 : 1
+        // Ignore launch options so all options for the default profile stay together
+        // (and the options-only, no-Steam-restart branch can run).
+        let defaultRank = isCommonDefaultProfile(combo, store: context.store) ? 0 : 1
         let engineRank = enginePreference(combo.engine)
         let overlayRank = combo.steamOverlayEnabled ? 1 : 0
+        let graphicsRank = graphicsPreference(combo.graphics)
         let optionRank = optionPreference(combo.launchOption)
-        return (recommendedRank, workingRank, defaultRank, engineRank, overlayRank, optionRank)
+        return [recommendedRank, workingRank, defaultRank, engineRank, overlayRank, graphicsRank, optionRank]
     }
 
     public static func workingScore(for graphicsKey: String, in compat: GameCompatibility?) -> Int {
@@ -270,12 +273,30 @@ public enum FindConfigurationPlanner {
     }
 
     public static func isCommonDefault(_ combo: FindConfigurationCombo, store: GameStore) -> Bool {
+        isCommonDefaultProfile(combo, store: store) && combo.launchOption == .none
+    }
+
+    /// Same bottle runtime as the usual default (engine + graphics + overlay), any launch option.
+    public static func isCommonDefaultProfile(_ combo: FindConfigurationCombo, store: GameStore) -> Bool {
         let expectedGraphics: GraphicsBackend = store == .gog ? .wined3d : .dxmt
         let expectedEngine: WineEngine = store == .gog ? .staging : .grappleWine
         return combo.engine == expectedEngine
             && combo.graphics == expectedGraphics
             && !combo.steamOverlayEnabled
-            && combo.launchOption == .none
+    }
+
+    public static func graphicsPreference(_ graphics: GraphicsBackend) -> Int {
+        switch graphics {
+        case .dxmt: return 0
+        case .dxvk: return 1
+        case .d3dmetal: return 2
+        case .wined3d: return 3
+        }
+    }
+
+    static func lexicographicallyLess(_ a: [Int], _ b: [Int]) -> Bool {
+        for (l, r) in zip(a, b) where l != r { return l < r }
+        return a.count < b.count
     }
 
     public static func enginePreference(_ engine: WineEngine) -> Int {

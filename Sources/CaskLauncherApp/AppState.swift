@@ -1329,6 +1329,7 @@ final class AppState: ObservableObject {
     
     /// Quiet probe used by Find configuration: no compat session, no restart alert.
     func probeLaunch(_ game: InstalledGame, combo: FindConfigurationCombo) async throws {
+        try Task.checkCancellation()
         var resolved = resolveLaunchSettings(for: game)
         resolved.engine = EffectiveSetting(value: combo.engine, source: .game)
         resolved.graphics = EffectiveSetting(value: combo.graphics, source: .game)
@@ -1352,6 +1353,7 @@ final class AppState: ObservableObject {
                 steamRuntimeProfile = nil
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
             }
+            try Task.checkCancellation()
             try await WineManager.shared.launchSteamGame(
                 appId: game.appId,
                 config: launchConfig,
@@ -1385,8 +1387,13 @@ final class AppState: ObservableObject {
     }
 
     func stopFindConfigurationAttempt(game: InstalledGame, next: FindConfigurationCombo?, current: FindConfigurationCombo?) {
-        if FindGameProcess.needsStoreRestart(current: current, next: next ?? current ?? FindConfigurationCombo(engine: .grappleWine, graphics: .dxmt)) {
+        if FindGameProcess.shouldStopStore(current: current, next: next) {
             try? WineManager.shared.stopStore(game.store)
+            _ = WineManager.shared.stopGameProcesses(
+                store: game.store,
+                appId: game.appId,
+                installDir: game.installDir
+            )
             if game.store == .steam {
                 steamRuntimeProfile = nil
                 storeRuntimeProfiles[.steam] = nil

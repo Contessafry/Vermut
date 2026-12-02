@@ -205,6 +205,12 @@ final class FindConfigurationController: ObservableObject {
 
             do {
                 try await appState.probeLaunch(game, combo: combo)
+            } catch is CancellationError {
+                attempt.outcome = .stopped
+                attempt.detail = "Stopped"
+                replaceLast(attempt)
+                appState.stopFindConfigurationAttempt(game: game, next: nil, current: combo)
+                break
             } catch {
                 attempt.outcome = .failed
                 attempt.detail = error.localizedDescription
@@ -212,6 +218,13 @@ final class FindConfigurationController: ObservableObject {
                 log.append(line: "launch failed: \(error.localizedDescription)")
                 previous = combo
                 continue
+            }
+            if Task.isCancelled || stopRequested {
+                attempt.outcome = .stopped
+                attempt.detail = "Stopped"
+                replaceLast(attempt)
+                appState.stopFindConfigurationAttempt(game: game, next: nil, current: combo)
+                break
             }
 
             let verdict = await observeAttempt(
@@ -301,6 +314,9 @@ final class FindConfigurationController: ObservableObject {
             }
             do {
                 try await appState.probeLaunch(game, combo: combo)
+            } catch is CancellationError {
+                appState.stopFindConfigurationAttempt(game: game, next: nil, current: combo)
+                break
             } catch {
                 replaceLast(
                     FindConfigurationAttempt(
@@ -312,6 +328,10 @@ final class FindConfigurationController: ObservableObject {
                 )
                 previous = combo
                 continue
+            }
+            if Task.isCancelled || stopRequested {
+                appState.stopFindConfigurationAttempt(game: game, next: nil, current: combo)
+                break
             }
             let verdict = await observeAttempt(game: game, combo: combo, log: log)
             if case .candidate = verdict {
@@ -358,11 +378,10 @@ final class FindConfigurationController: ObservableObject {
     ) async -> FindConfigurationVerdict {
         let started = Date()
         let threshold = FindConfigurationSettings.clampThreshold(aliveThreshold)
-        var last: FindConfigurationVerdict = .keepWaiting
-        while Date().timeIntervalSince(started) < threshold {
-            if Task.isCancelled || stopRequested {
-                return .failed("Stopped")
-            }
+        var seen = FindConfigurationObserveState()
+        while true {
+            let now = Date()
+            let elapsed = now.timeIntervalSince(started)
             WineDialogDismisser.dismissVisibleDialogs()
             let snapshot = WineManager.shared.gameProcessSnapshot(
                 store: game.store,
@@ -377,27 +396,37 @@ final class FindConfigurationController: ObservableObject {
             ).text
             let attemptText = (try? String(contentsOf: log.url, encoding: .utf8)) ?? ""
             let logText = attemptText + "\n" + storeTail
+            let aliveSeconds = seen.record(processAlive: snapshot.isGameAlive, now: now)
             let observation = FindConfigurationObservation(
                 processAlive: snapshot.isGameAlive,
-                aliveSeconds: Date().timeIntervalSince(started),
+                aliveSeconds: aliveSeconds,
                 hasRealWindow: window,
-                logText: logText
+                logText: logText,
+                processSeen: seen.processSeen
             )
-            last = FindConfigurationSuccess.evaluate(observation, threshold: threshold)
-            if last.isFailed || last == .candidate {
+            let decision = FindConfigurationObserve.decide(
+                elapsed: elapsed,
+                threshold: threshold,
+                stopRequested: Task.isCancelled || stopRequested,
+                observation: observation
+            )
+            switch decision {
+            case .stop:
                 FindConfigurationLog.appendStoreLogTail(
                     log,
                     storeLogURL: PathManager.shared.logURL(for: game.store)
                 )
-                return last
+                return .failed("Stopped")
+            case .finished(let verdict):
+                FindConfigurationLog.appendStoreLogTail(
+                    log,
+                    storeLogURL: PathManager.shared.logURL(for: game.store)
+                )
+                return verdict
+            case .pollAgain:
+                try? await Task.sleep(nanoseconds: UInt64(FindConfigurationSettings.default.pollInterval * 1_000_000_000))
             }
-            try? await Task.sleep(nanoseconds: UInt64(FindConfigurationSettings.default.pollInterval * 1_000_000_000))
         }
-        FindConfigurationLog.appendStoreLogTail(
-            log,
-            storeLogURL: PathManager.shared.logURL(for: game.store)
-        )
-        return last
     }
 
     private func markCurrent(outcome: FindConfigurationAttemptOutcome, detail: String) {
