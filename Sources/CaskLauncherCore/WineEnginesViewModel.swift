@@ -60,20 +60,67 @@ public final class WineEnginesViewModel: ObservableObject {
     private var downloadTask: Task<Void, Never>?
     private var catalogTask: Task<Void, Never>?
     private var replacingEngine: WineEngine?
+    private var inUseTask: Task<Void, Never>?
+    /// Engines a running store / custom bottle uses. Filled off the main thread by `refreshInUse()`;
+    /// `refresh()` only reads it, so building rows never spawns `ps` (that blocked the main run loop
+    /// inside the StateObject init and aborted SwiftUI with "cycle detected").
+    @Published public private(set) var enginesInUse: Set<WineEngine> = []
+    /// Last version seen per engine, reused while that engine is being replaced.
+    private var lastKnownVersions: [WineEngine: String] = [:]
     private let isEngineInUse: @Sendable (WineEngine) -> Bool
+    private let isEngineInstalled: @Sendable (WineEngine) -> Bool
 
-    public init(isEngineInUse: @escaping @Sendable (WineEngine) -> Bool = { engine in
-        WineManager.shared.isEngineInUse(engine)
-    }) {
+    public init(
+        isEngineInUse: @escaping @Sendable (WineEngine) -> Bool = { engine in
+            WineManager.shared.isEngineInUse(engine)
+        },
+        isEngineInstalled: @escaping @Sendable (WineEngine) -> Bool = { engine in
+            EngineManager.shared.isEngineInstalled(engine)
+        }
+    ) {
         self.isEngineInUse = isEngineInUse
+        self.isEngineInstalled = isEngineInstalled
         refresh()
+        refreshInUse()
+    }
+
+    deinit {
+        inUseTask?.cancel()
+    }
+
+    /// Recomputes `enginesInUse` on a background thread and republishes rows on the main actor.
+    public func refreshInUse() {
+        inUseTask?.cancel()
+        let check = isEngineInUse
+        let candidates = WineEngine.allCases.filter { isEngineInstalled($0) }
+        inUseTask = Task { [weak self] in
+            let inUse = await Task.detached(priority: .utility) {
+                Set(candidates.filter { check($0) })
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.enginesInUse = inUse
+            self?.refresh()
+        }
+    }
+
+    /// Fresh in-use answer for a decision (update gate); never runs on the main thread.
+    private func engineIsInUseNow(_ engine: WineEngine) async -> Bool {
+        let check = isEngineInUse
+        return await Task.detached(priority: .userInitiated) { check(engine) }.value
     }
 
     public func refresh() {
         gstreamer = GStreamerProbe.probe()
         rows = WineEngine.allCases.map { engine in
             let installed = EngineManager.shared.isEngineInstalled(engine)
-            let installedVersion = EngineManager.shared.installedVersion(of: engine)
+            // Never probe (let alone write) inside an engine folder that is being replaced.
+            let installedVersion: String?
+            if busyEngine == engine {
+                installedVersion = lastKnownVersions[engine]
+            } else {
+                installedVersion = EngineManager.shared.installedVersion(of: engine)
+                lastKnownVersions[engine] = installedVersion
+            }
             let catalogVersion = latestCatalogVersions[engine]
             let versionLabel = WineEngineVersion.displayVersion(
                 isInstalled: installed,
@@ -87,14 +134,15 @@ public final class WineEnginesViewModel: ObservableObject {
                 installedVersion: installedVersion,
                 catalogVersion: catalogVersion
             )
-            let inUse = installed && isEngineInUse(engine)
+            let inUse = installed && enginesInUse.contains(engine)
             let state: WineEngineRowState
             if engine == .grappleWine, installed {
                 state = .included
+            } else if busyEngine == engine {
+                // Also while an installed engine is being updated, so the row shows the percentage.
+                state = .downloading(progress: busyProgress)
             } else if installed {
                 state = .installed
-            } else if busyEngine == engine {
-                state = .downloading(progress: busyProgress)
             } else {
                 state = .available(approxBytes: Self.approximateDownloadBytes[engine])
             }
@@ -126,7 +174,7 @@ public final class WineEnginesViewModel: ObservableObject {
             return
         }
         if replaceExisting, !WineEngineVersion.canApplyUpdate(
-            isInUse: isEngineInUse(engine),
+            isInUse: enginesInUse.contains(engine),
             isBusy: busyEngine != nil
         ) {
             errorMessage = "Impossibile aggiornare: questo motore è in uso. Chiudi il gioco o lo store e riprova."
@@ -205,10 +253,21 @@ public final class WineEnginesViewModel: ObservableObject {
         return "Download"
     }
 
+    /// Progress ticks only touch the busy row; no filesystem access while files are being swapped.
+    private func applyProgress(_ value: Double, for engine: WineEngine) {
+        guard busyEngine == engine else { return }
+        busyProgress = value
+        if let index = rows.firstIndex(where: { $0.engine == engine }) {
+            rows[index].state = .downloading(progress: value)
+        }
+    }
+
     private func runDownload(_ engine: WineEngine) async {
         let replace = replacingEngine == engine
+        let inUseNow = replace ? await engineIsInUseNow(engine) : false
+        if Task.isCancelled { return }
         if replace, !WineEngineVersion.canApplyUpdate(
-            isInUse: isEngineInUse(engine),
+            isInUse: inUseNow,
             isBusy: false
         ) {
             errorMessage = "Impossibile aggiornare: questo motore è in uso. Chiudi il gioco o lo store e riprova."
@@ -223,8 +282,7 @@ public final class WineEnginesViewModel: ObservableObject {
         do {
             try await EngineManager.shared.downloadEngine(engine, replaceExisting: replace) { [weak self] value in
                 Task { @MainActor in
-                    self?.busyProgress = value
-                    self?.refresh()
+                    self?.applyProgress(value, for: engine)
                 }
             }
             replacingEngine = nil

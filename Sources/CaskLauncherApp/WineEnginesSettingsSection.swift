@@ -68,6 +68,7 @@ struct WineEnginesSettingsSection: View {
         .frame(maxWidth: 720, alignment: .leading)
         .onAppear {
             model.refresh()
+            model.refreshInUse()
             Task { await model.refreshFromNetwork() }
         }
         .alert(
