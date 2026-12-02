@@ -16,16 +16,16 @@ public enum ComponentCatalog {
     public static let wineStagingFallback = ResolvedComponent(
         name: "wine-staging",
         version: "11.18",
-        url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.18/wine-staging-11.18-osx64.tar.xz")!,
-        filename: "wine-staging-11.18-osx64.tar.xz",
+        url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.18/wine-staging-11.18-macos-x64.tar.xz")!,
+        filename: "wine-staging-11.18-macos-x64.tar.xz",
         sha256: "b63704b91af269bc026a87f12bd297c4a50caaf570c322e600b6621ef918f127"
     )
 
     public static let wineDevelFallback = ResolvedComponent(
         name: "wine-devel",
         version: "11.18",
-        url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.18/wine-devel-11.18-osx64.tar.xz")!,
-        filename: "wine-devel-11.18-osx64.tar.xz",
+        url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.18/wine-devel-11.18-macos-x64.tar.xz")!,
+        filename: "wine-devel-11.18-macos-x64.tar.xz",
         sha256: "aa0ea4c82e636ae7bca2076387cb0a5affa26509ad13f119ecd0d62bd7ba6f82"
     )
 
@@ -158,10 +158,14 @@ public enum ComponentCatalog {
     public static func isGcenxWineArchive(_ filename: String, engine: WineEngine) -> Bool {
         let name = filename.lowercased()
         return name.hasPrefix(engine.githubAssetPrefix.lowercased())
-            && name.hasSuffix("-osx64.tar.xz")
+            && gcenxIntelArchiveSuffixes.contains(where: { name.hasSuffix($0) })
     }
 
-    /// Newest matching Gcenx `osx64` tarball first. Versions are never hardcoded.
+    /// Gcenx used `*-osx64.tar.xz` until 11.18 and now publishes `*-macos-x64.tar.xz`
+    /// (same Intel build, renamed). Both are accepted so old and new releases resolve.
+    static let gcenxIntelArchiveSuffixes = ["-macos-x64.tar.xz", "-osx64.tar.xz"]
+
+    /// Newest matching Gcenx Intel (`macos-x64` / legacy `osx64`) tarball first. Versions are never hardcoded.
     public static func listGcenxWineReleases(
         engine: WineEngine,
         perPage: Int = 15
