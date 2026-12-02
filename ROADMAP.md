@@ -14,7 +14,7 @@ Everything below is closed step by step; update the status here in the same comm
 - `CaskLauncherCore` is tested on Linux (`swift test`). SwiftUI app code, Wine, Steam, GOG and
   Epic behavior can only be verified on a Mac. Linux results never close a Mac item.
 - MetalSharp is AGPL-3.0: take **ideas only**, never copy or translate its code.
-- No active-user / telemetry tracking is implemented (still under discussion with the owner).
+- No telemetry before the beta. Private, opt-in telemetry is planned for after the beta (section 8).
 
 ## 1. Integration of open PRs into #21
 
@@ -74,9 +74,11 @@ Status: `todo`.
 | todo | **Shared shader cache** | One cache location reused across bottles for the same backend; documented invalidation. |
 | todo | **Dual runtime Rosetta / ARM64-FEX** | Per-game choice between runtimes, only offered when both are usable. Depends on the Wine ARM64 and FEX items. |
 
-## 6. Not implemented
+## 6. Not planned (ignore for now)
 
-- **Active-user tracking**: do not implement. The owner is discussing it.
+- **User accounts with login**: not planned, no work.
+- **Community features**: not planned, no work.
+- **Paid early access**: not planned, no work.
 
 ## 7. Beta release gate
 
@@ -89,3 +91,14 @@ Beta is cut **only when all of these are true**, each verified on a Mac:
 - [ ] #25 and #22 are merged into #21 after QA, and #21 is green on a clean Mac run.
 
 No release, tag or merge to `main` before that.
+
+## 8. After the beta: private telemetry
+
+Starts only after the beta ships. Nothing is sent without the user's clear choice.
+
+| Status | Item | Acceptance criteria |
+| --- | --- | --- |
+| todo | **Consent on first launch** | Clear opt-in / opt-out prompt on first launch; a toggle in Settings changes it at any time; the README explains what is sent and how to turn it off. |
+| todo | **Daily anonymous ping** (active users) | At most one ping per day with a random install ID, app version, macOS version and chip. No account, no personal data, no IP-based identity stored. |
+| todo | **Optional games-played event** | Separate opt-in from the ping. Sends store, game ID, engine and session duration. |
+| todo | **Privacy-first provider** (e.g. TelemetryDeck or Aptabase) | Provider chosen and documented; no third-party tracking SDKs beyond it. |
