@@ -35,7 +35,7 @@ Wine architecture is read from the Mach-O CPU type (`x86_64` vs `arm64`).
 
 ## What remains (needs a Mac + an ARM64 engine)
 
-1. **No public ARM64 Wine tarball** in [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) (assets are `*-osx64.tar.xz`) or current Vermut Wine / grapple-wine.
+1. **No public ARM64 Wine tarball** in [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds) (assets are `*-macos-x64.tar.xz`, formerly `*-osx64.tar.xz`) or current Vermut Wine / grapple-wine.
 2. **No redistributable FEX-for-macOS** we can vendor. CrossOver’s FEX is part of their Preview app.
 3. Bottles created under Rosetta/x86_64 Wine are **not** convertible to ARM64 (same limitation as CrossOver).
 4. DXMT on ARM64 Wine is a separate packaging problem (CrossOver Preview ships ARM64 DXMT).

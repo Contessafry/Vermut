@@ -44,6 +44,16 @@ final class ComponentCatalogPolicyTests: XCTestCase {
         XCTAssertFalse(ComponentCatalog.isGcenxWineArchive("wine-staging-11.20-source.tar.xz", engine: .staging))
     }
 
+    func testGcenxArchiveMatcherAcceptsMacosX64AndLegacyOsx64() {
+        // Gcenx renamed `*-osx64.tar.xz` to `*-macos-x64.tar.xz` (11.18 re-listed, 11.20/11.21 new).
+        XCTAssertTrue(ComponentCatalog.isGcenxWineArchive("wine-staging-11.21-macos-x64.tar.xz", engine: .staging))
+        XCTAssertTrue(ComponentCatalog.isGcenxWineArchive("wine-devel-11.21-macos-x64.tar.xz", engine: .devel))
+        XCTAssertTrue(ComponentCatalog.isGcenxWineArchive("Wine-Staging-11.18-OSX64.tar.xz", engine: .staging))
+        XCTAssertFalse(ComponentCatalog.isGcenxWineArchive("wine-staging-11.21-macos-x64.tar.xz", engine: .devel))
+        XCTAssertFalse(ComponentCatalog.isGcenxWineArchive("wine-staging-11.21-macos-arm64.tar.xz", engine: .staging))
+        XCTAssertFalse(ComponentCatalog.isGcenxWineArchive("wine-staging-11.21-macos-x64.tar.gz", engine: .staging))
+    }
+
     func testSteamOverlayDefaultIsOffOnGameConfiguration() throws {
         let decoded = try JSONDecoder().decode(GameConfiguration.self, from: Data(#"{}"#.utf8))
         XCTAssertFalse(decoded.steamOverlayEnabled)
