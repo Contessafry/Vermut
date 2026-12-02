@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 public final class EngineManager: @unchecked Sendable {
     public static let shared = EngineManager()
@@ -15,13 +20,15 @@ public final class EngineManager: @unchecked Sendable {
         WineEngine.allCases.contains { isEngineInstalled($0) }
     }
 
-    public static let installedVersionFileName = ".vermut-version"
+    public static let installedVersionFileName = WineEngineVersion.recordedFileName
 
+    /// Recorded `.vermut-version`, else a Gcenx bundle probe. Read-only: UI refreshes run while an
+    /// engine may be replaced, and a write into that folder made the replacement fail.
     public func installedVersion(of engine: WineEngine) -> String? {
-        let url = PathManager.shared.engineURL(for: engine).appendingPathComponent(Self.installedVersionFileName)
-        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        WineEngineVersion.resolved(
+            fromEngineRoot: PathManager.shared.engineURL(for: engine),
+            persistProbe: false
+        )
     }
 
     public func downloadEngine(
@@ -39,33 +46,33 @@ public final class EngineManager: @unchecked Sendable {
         let component = await ComponentCatalog.resolveWine(engine)
         let downloadLocation = PathManager.shared.cacheURL.appendingPathComponent(component.filename)
 
+        guard EngineUpdateLock.tryBegin(engine) else {
+            throw EngineError.updateAlreadyInProgress
+        }
+        defer { EngineUpdateLock.end(engine) }
+
         try await DownloadClient.download(
             from: component.url,
             to: downloadLocation,
             expectedSHA256: component.sha256,
             progress: progress
         )
-
+        try Task.checkCancellation()
         if UninstallPersistenceGate.writesSuppressed { throw CancellationError() }
-        if fileManager.fileExists(atPath: engineURL.path) {
-            try fileManager.removeItem(at: engineURL)
-        }
-        try fileManager.createDirectory(at: engineURL, withIntermediateDirectories: true)
 
-        try await extractArchive(from: downloadLocation, to: engineURL, stripComponents: 0)
+        try await EngineUpdate.installFromArchive(
+            downloadLocation,
+            into: engineURL,
+            engine: engine,
+            version: component.version,
+            extract: { archive, destination in
+                try await self.extractArchive(from: archive, to: destination, stripComponents: 0)
+            },
+            fileManager: fileManager
+        )
 
-        guard let layout = EngineLayout.resolve(installRoot: engineURL) else {
-            throw EngineError.wineBinaryNotFound(engineURL.path)
-        }
-        if engine.supportsDXMT, let overlay = layout.bundledDXMTOverlay() ?? OverlayLayout.resolve(installRoot: PathManager.shared.dxmtURL()) {
-            try DXMTUnixLib.installIfNeeded(overlay: overlay, engine: layout)
-            try DXMTWindowsDLLs.installIntoEngine(overlay: overlay, engine: layout)
-        }
-
-        let versionURL = engineURL.appendingPathComponent(Self.installedVersionFileName)
-        try component.version.data(using: .utf8)?.write(to: versionURL, options: .atomic)
-
-        try fileManager.removeItem(at: downloadLocation)
+        // The archive is only dropped once the new engine is in place; on failure it stays cached.
+        try? fileManager.removeItem(at: downloadLocation)
     }
 
     /// Downloads DXMT into a side-by-side version folder and optionally activates it.
@@ -213,7 +220,19 @@ public final class EngineManager: @unchecked Sendable {
         process.arguments = arguments
 
         try process.run()
-        process.waitUntilExit()
+        do {
+            while process.isRunning {
+                try Task.checkCancellation()
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch is CancellationError {
+            process.terminate()
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+            throw CancellationError()
+        }
 
         guard process.terminationStatus == 0 else {
             throw EngineError.extractionFailed
@@ -229,6 +248,7 @@ public enum EngineError: LocalizedError {
         case overlayNotFound(String, String)
         case overlayFileMissing(String, String, String)
         case engineNotFound
+    case updateAlreadyInProgress
 
         public var errorDescription: String? {
             switch self {
@@ -246,6 +266,8 @@ public enum EngineError: LocalizedError {
                 return "\(name) at \(root) is missing \(file)."
             case .engineNotFound:
                 return "Wine engine not found"
+            case .updateAlreadyInProgress:
+                return "An update for this engine is already in progress"
             }
         }
 }

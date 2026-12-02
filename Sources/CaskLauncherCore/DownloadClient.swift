@@ -23,21 +23,22 @@ enum DownloadClient {
 
         let stagingURL = URL(fileURLWithPath: destination.path + ".partial")
         let downloader = FileDownloadTask()
-        try await downloader.download(from: url, to: stagingURL, progress: progress)
+        do {
+            try await downloader.download(from: url, to: stagingURL, progress: progress)
+            try Task.checkCancellation()
 
-        if let expectedSHA256, !expectedSHA256.isEmpty {
-            do {
+            if let expectedSHA256, !expectedSHA256.isEmpty {
                 try Checksum.verify(file: stagingURL, expectedHex: expectedSHA256)
-            } catch {
-                try? FileManager.default.removeItem(at: stagingURL)
-                throw error
             }
-        }
 
-        if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.removeItem(at: destination)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: stagingURL, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: stagingURL)
+            throw error
         }
-        try FileManager.default.moveItem(at: stagingURL, to: destination)
     }
 
     /// A cache hit requires the file to exist; if a SHA-256 is provided it must match.
@@ -98,10 +99,25 @@ final class FileDownloadTask: NSObject, URLSessionDownloadDelegate, @unchecked S
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
 
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            self.continuation = cont
-            session.downloadTask(with: url).resume()
+        let task = session.downloadTask(with: url)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                self.continuation = cont
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+            self.resume(.failure(CancellationError()))
         }
+    }
+
+    /// Maps a cancelled URLSession task onto `CancellationError` so callers can `catch is CancellationError`.
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        let urlError = error as? URLError
+        if urlError?.code == .cancelled { return true }
+        let ns = error as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
     }
 
     func urlSession(
@@ -153,7 +169,11 @@ final class FileDownloadTask: NSObject, URLSessionDownloadDelegate, @unchecked S
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
-            resume(.failure(DownloadError.network(error.localizedDescription)))
+            if Self.isCancellation(error) {
+                resume(.failure(CancellationError()))
+            } else {
+                resume(.failure(DownloadError.network(error.localizedDescription)))
+            }
             return
         }
         if let finishError {
