@@ -4,6 +4,10 @@ All notable changes to Vermut are documented here.
 
 ## Unreleased
 
+## 1.3.0-beta.1 — 2026-12-02
+
+Beta from the #21 integration branch. Not a stable release.
+
 ### Added
 
 - Game Settings **Find configuration**: tries Wine engine × graphics × Steam overlay × a small launch-option set until a title stays up, then asks “Does it really work?” before saving. Skips impossible / `knownNotWorking` combos; per-attempt Wine logs are capped (2 MiB)
@@ -32,6 +36,8 @@ All notable changes to Vermut are documented here.
 
 ### Known
 
+- This build is **ad-hoc signed** (no Developer ID). After download, right-click the app → Open, or run `xattr -dr com.apple.quarantine /Applications/Vermut.app`.
+- The DXMT-in-engine placement for Unity 2021 D3D11 (issue #35) is included but has not been verified on a Unity 2021 title.
 - Engines left by `8b4c701` (DXMT PE in the Wine tree, no `.vermut-wined3d` sidecars) cannot be restored to WineD3D without a reinstall: `restoreIntoEngine` can recognize the overlay bytes, but the original builtin PE is gone. Reinstall the engine.
 
 ## 1.2.0 — 2026-10-23
