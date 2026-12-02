@@ -16,12 +16,22 @@ public final class PathManager: @unchecked Sendable {
     public let usedLegacyFallback: Bool
     
     private init() {
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let outcome = DataDirectoryMigration.resolve(applicationSupport: appSupport)
-        appSupportURL = outcome.appSupportURL
-        migrationDeferred = outcome.deferred
-        migratedFromLegacy = outcome.migrated
-        usedLegacyFallback = outcome.usedFallback
+        if let override = ProcessInfo.processInfo.environment["VERMUT_APP_SUPPORT_DIR"], !override.isEmpty {
+            // `swift test` sets this so tests never touch the real Application Support folder
+            // (cache/covers mtime, engines, bottles). The value is a fake home; no migration runs for it.
+            appSupportURL = URL(fileURLWithPath: override, isDirectory: true)
+                .appendingPathComponent("Library/Application Support/Vermut", isDirectory: true)
+            migrationDeferred = false
+            migratedFromLegacy = false
+            usedLegacyFallback = false
+        } else {
+            let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            let outcome = DataDirectoryMigration.resolve(applicationSupport: appSupport)
+            appSupportURL = outcome.appSupportURL
+            migrationDeferred = outcome.deferred
+            migratedFromLegacy = outcome.migrated
+            usedLegacyFallback = outcome.usedFallback
+        }
         
         enginesURL = appSupportURL.appendingPathComponent("engines")
         bottlesURL = appSupportURL.appendingPathComponent("bottles")

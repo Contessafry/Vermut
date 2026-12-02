@@ -125,6 +125,7 @@ struct WineEnginesSettingsSection: View {
                         Button("Aggiorna") { model.requestDownload(row.engine, replaceExisting: true) }
                             .buttonStyle(VermutButtonStyle(kind: .outline, height: VermutHeight.buttonSmall, radius: VermutRadius.xsPlus, font: VermutType.callout, horizontalPadding: VermutSpace.s2))
                             .disabled(model.busyEngine != nil || row.isInUse)
+                            .opacity(model.busyEngine != nil || row.isInUse ? 0.45 : 1)
                     }
                 }
             case .available:
