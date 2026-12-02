@@ -17,13 +17,12 @@ public final class EngineManager: @unchecked Sendable {
 
     public static let installedVersionFileName = WineEngineVersion.recordedFileName
 
-    /// Recorded `.vermut-version`, else a Gcenx bundle probe. Existing installs without a file
-    /// get the probed value persisted so the UI does not invent a catalog/fallback number.
+    /// Recorded `.vermut-version`, else a Gcenx bundle probe. Read-only: UI refreshes run while an
+    /// engine may be replaced, and a write into that folder made the replacement fail.
     public func installedVersion(of engine: WineEngine) -> String? {
-        let persist = !UninstallPersistenceGate.writesSuppressed
-        return WineEngineVersion.resolved(
+        WineEngineVersion.resolved(
             fromEngineRoot: PathManager.shared.engineURL(for: engine),
-            persistProbe: persist
+            persistProbe: false
         )
     }
 
@@ -50,24 +49,33 @@ public final class EngineManager: @unchecked Sendable {
         )
 
         if UninstallPersistenceGate.writesSuppressed { throw CancellationError() }
-        if fileManager.fileExists(atPath: engineURL.path) {
-            try fileManager.removeItem(at: engineURL)
+
+        // Extract and finish the new engine next to the old one, then swap by rename. The installed
+        // engine is untouched until the new tree is complete, so a failed or cancelled update keeps it.
+        EngineInstallSwap.removeStaleSiblings(of: engineURL, fileManager: fileManager)
+        let stagedURL = EngineInstallSwap.stagingURL(for: engineURL)
+        do {
+            try fileManager.createDirectory(at: stagedURL, withIntermediateDirectories: true)
+            try await extractArchive(from: downloadLocation, to: stagedURL, stripComponents: 0)
+
+            guard let layout = EngineLayout.resolve(installRoot: stagedURL) else {
+                throw EngineError.wineBinaryNotFound(stagedURL.path)
+            }
+            if engine.supportsDXMT, let overlay = layout.bundledDXMTOverlay() ?? OverlayLayout.resolve(installRoot: PathManager.shared.dxmtURL()) {
+                try DXMTUnixLib.installIfNeeded(overlay: overlay, engine: layout)
+                try DXMTWindowsDLLs.installIntoEngine(overlay: overlay, engine: layout)
+            }
+
+            try WineEngineVersion.writeRecorded(component.version, toEngineRoot: stagedURL)
+            if UninstallPersistenceGate.writesSuppressed { throw CancellationError() }
+            try EngineInstallSwap.replace(engineURL, with: stagedURL, fileManager: fileManager)
+        } catch {
+            try? fileManager.removeItem(at: stagedURL)
+            throw error
         }
-        try fileManager.createDirectory(at: engineURL, withIntermediateDirectories: true)
 
-        try await extractArchive(from: downloadLocation, to: engineURL, stripComponents: 0)
-
-        guard let layout = EngineLayout.resolve(installRoot: engineURL) else {
-            throw EngineError.wineBinaryNotFound(engineURL.path)
-        }
-        if engine.supportsDXMT, let overlay = layout.bundledDXMTOverlay() ?? OverlayLayout.resolve(installRoot: PathManager.shared.dxmtURL()) {
-            try DXMTUnixLib.installIfNeeded(overlay: overlay, engine: layout)
-            try DXMTWindowsDLLs.installIntoEngine(overlay: overlay, engine: layout)
-        }
-
-        try WineEngineVersion.writeRecorded(component.version, toEngineRoot: engineURL)
-
-        try fileManager.removeItem(at: downloadLocation)
+        // The archive is only dropped once the new engine is in place; on failure it stays cached.
+        try? fileManager.removeItem(at: downloadLocation)
     }
 
     /// Downloads DXMT into a side-by-side version folder and optionally activates it.
