@@ -181,7 +181,7 @@ struct WineEnginesSettingsSection: View {
 
 }
 
-/// Combine the row for VoiceOver except while downloading, so Annulla stays in the accessibility tree.
+/// Group the row for VoiceOver but keep its buttons (Annulla, Riprova, Aggiorna, Download) in the accessibility tree.
 private struct WineEngineRowAccessibility: ViewModifier {
     let row: WineEngineRow
 
@@ -191,7 +191,7 @@ private struct WineEngineRowAccessibility: ViewModifier {
             content
         default:
             content
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(row.engine.userFacingName), \(label)")
         }
     }
