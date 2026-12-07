@@ -15,6 +15,20 @@
       "recommended": "dxmt"
     },
     {
+      "store": "epic",
+      "gameId": "55483991de65475c996f33cea1fad310",
+      "gameName": "Strange Antiquities",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 1,
+          "issues": 0,
+          "broken": 0
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
       "store": "steam",
       "gameId": "239140",
       "gameName": "Dying Light",
@@ -225,6 +239,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1796642317,
-  "reportCount": 17
+  "generated": 1796673337,
+  "reportCount": 18
 }
