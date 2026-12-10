@@ -15,6 +15,20 @@
       "recommended": "dxmt"
     },
     {
+      "store": "steam",
+      "gameId": "1049590",
+      "gameName": "Eternal Return",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 1,
+          "issues": 0,
+          "broken": 0
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
       "store": "epic",
       "gameId": "55483991de65475c996f33cea1fad310",
       "gameName": "Strange Antiquities",
@@ -239,6 +253,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1796827009,
-  "reportCount": 18
+  "generated": 1796899034,
+  "reportCount": 19
 }
