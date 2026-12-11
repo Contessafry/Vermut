@@ -15,6 +15,20 @@
       "recommended": "dxmt"
     },
     {
+      "store": "epic",
+      "gameId": "Sugar",
+      "gameName": "Rocket League®",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
       "store": "steam",
       "gameId": "1049590",
       "gameName": "Eternal Return",
@@ -253,6 +267,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1797011787,
-  "reportCount": 19
+  "generated": 1797012847,
+  "reportCount": 20
 }
