@@ -15,6 +15,20 @@
       "recommended": "dxmt"
     },
     {
+      "store": "steam",
+      "gameId": "2709570",
+      "gameName": "Supermarket Together",
+      "byGraphics": {
+        "d3dmetal": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "d3dmetal"
+    },
+    {
       "store": "epic",
       "gameId": "Sugar",
       "gameName": "Rocket League®",
@@ -267,6 +281,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1797495443,
-  "reportCount": 20
+  "generated": 1797526153,
+  "reportCount": 21
 }
