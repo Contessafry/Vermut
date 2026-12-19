@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "5152560",
+      "gameName": "Quadrillion Carrots",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "2709570",
       "gameName": "Supermarket Together",
       "byGraphics": {
@@ -281,6 +295,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1797666131,
-  "reportCount": 21
+  "generated": 1797681930,
+  "reportCount": 22
 }
