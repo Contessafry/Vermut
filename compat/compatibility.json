@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "2592160",
+      "gameName": "Dispatch",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "346110",
       "gameName": "ARK: Survival Evolved",
       "byGraphics": {
@@ -323,6 +337,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1797928914,
-  "reportCount": 24
+  "generated": 1797972368,
+  "reportCount": 25
 }
