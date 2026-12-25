@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "1030830",
+      "gameName": "Mafia II: Definitive Edition",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "2592160",
       "gameName": "Dispatch",
       "byGraphics": {
@@ -337,6 +351,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798188657,
-  "reportCount": 25
+  "generated": 1798201676,
+  "reportCount": 26
 }
