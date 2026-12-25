@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "50130",
+      "gameName": "Mafia II (Classic)",
+      "byGraphics": {
+        "dxvk": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxvk"
+    },
+    {
+      "store": "steam",
       "gameId": "1030830",
       "gameName": "Mafia II: Definitive Edition",
       "byGraphics": {
@@ -351,6 +365,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798201676,
-  "reportCount": 26
+  "generated": 1798224815,
+  "reportCount": 27
 }
