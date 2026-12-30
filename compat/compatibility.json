@@ -15,6 +15,20 @@
       "recommended": "dxmt"
     },
     {
+      "store": "steam",
+      "gameId": "1938090",
+      "gameName": "Call of Duty®",
+      "byGraphics": {
+        "wined3d": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "wined3d"
+    },
+    {
       "store": "epic",
       "gameId": "541ae054ff3d487caf0a6d7521b66f90",
       "gameName": "PlateUp!",
@@ -379,6 +393,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798536102,
-  "reportCount": 28
+  "generated": 1798612295,
+  "reportCount": 29
 }
