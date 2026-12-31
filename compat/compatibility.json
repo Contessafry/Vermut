@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "45760",
+      "gameName": "Ultra Street Fighter IV",
+      "byGraphics": {
+        "wined3d": {
+          "perfect": 1,
+          "issues": 0,
+          "broken": 0
+        }
+      },
+      "totalReports": 1,
+      "recommended": "wined3d"
+    },
+    {
+      "store": "steam",
       "gameId": "1938090",
       "gameName": "Call of Duty®",
       "byGraphics": {
@@ -393,6 +407,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798621923,
-  "reportCount": 29
+  "generated": 1798675675,
+  "reportCount": 30
 }
