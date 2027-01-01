@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "4704690",
+      "gameName": "MECCHA CHAMELEON",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "45760",
       "gameName": "Ultra Street Fighter IV",
       "byGraphics": {
@@ -407,6 +421,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798796140,
-  "reportCount": 30
+  "generated": 1798808682,
+  "reportCount": 31
 }
