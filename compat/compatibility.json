@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "3241660",
+      "gameName": "R.E.P.O.",
+      "byGraphics": {
+        "dxvk": {
+          "perfect": 0,
+          "issues": 0,
+          "broken": 1
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxvk"
+    },
+    {
+      "store": "steam",
       "gameId": "2795090",
       "gameName": "MR FARMBOY",
       "byGraphics": {
@@ -435,6 +449,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798844066,
-  "reportCount": 32
+  "generated": 1798844203,
+  "reportCount": 33
 }
