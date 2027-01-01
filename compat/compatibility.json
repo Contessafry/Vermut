@@ -16,6 +16,20 @@
     },
     {
       "store": "steam",
+      "gameId": "2795090",
+      "gameName": "MR FARMBOY",
+      "byGraphics": {
+        "dxmt": {
+          "perfect": 1,
+          "issues": 0,
+          "broken": 0
+        }
+      },
+      "totalReports": 1,
+      "recommended": "dxmt"
+    },
+    {
+      "store": "steam",
       "gameId": "4704690",
       "gameName": "MECCHA CHAMELEON",
       "byGraphics": {
@@ -421,6 +435,6 @@
       "recommended": "dxmt"
     }
   ],
-  "generated": 1798808682,
-  "reportCount": 31
+  "generated": 1798844066,
+  "reportCount": 32
 }
